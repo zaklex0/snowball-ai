@@ -17,7 +17,7 @@ module.exports = async function ({ main, page, shot }) {
   await page.send('Page.reload', {});
   await until("document.querySelector('#side-name')?.textContent === 'Гость'");
   // Another Snowball window may own the shortcut on the test machine; keep that test-only warning out of the guide.
-  await ev("document.getElementById('capture-shortcut-notice').hidden = true");
+  await ev("document.getElementById('capture-shortcut-notice')?.remove()");
   await closeDialogs();
   await click('[data-page="calendar"]');
   await until('!!document.querySelector("#cal-recap-btn") && !!document.querySelector(".cal-ev")');

@@ -182,6 +182,16 @@
     return el;
   }
   function icon(name) { return h("span", { class: "ico", html: ICONS[name], "aria-hidden": "true" }); }
+
+  // Native pickers keep their form and keyboard behavior. Only pointer openings play the entrance.
+  document.addEventListener("pointerdown", function (e) {
+    var select = e.target.closest("select");
+    if (select) select.setAttribute("data-pointer-open", "");
+  }, true);
+  document.addEventListener("keydown", function (e) {
+    var select = e.target.closest("select");
+    if (select && !select.matches(":open")) select.removeAttribute("data-pointer-open");
+  }, true);
   function norm(s) { return String(s || "").trim().toLowerCase(); }
   function plural(n, one, few, many) {
     var m10 = n % 10, m100 = n % 100;
@@ -1087,7 +1097,8 @@
     stats: { name: "Статистика", icon: "stats" }
   };
   var TAB_ORDER = ["home", "prompts", "calendar", "tasks", "assistant", "transcribe", "screenshots", "generator", "stats"];
-  var tabs = { list: [], active: -1, seq: 0 };
+  var tabs = { list: [], active: -1, seq: 0, shown: null };
+  var TAB_MOTION = window.matchMedia("(prefers-reduced-motion: no-preference)");
   // The first window is the main one: its tabs are remembered. A window opened from a moved tab gets its tabs in the address
   // (?tabs=[…]) and does not remember them; if the main window is closed, the next one becomes main ('window-main').
   var startTabs = null;
@@ -1098,6 +1109,77 @@
   function isSolo() { return document.documentElement.classList.contains("solo"); }
   api.onWindowMain(function () { isMainWindow = true; document.documentElement.classList.remove("solo"); saveTabs(); render(); });
 
+  // A single highlight and label follow the pointer between the section buttons.
+  var navRail = $("nav-open");
+  var navHighlight = h("span", { class: "nav-highlight", "aria-hidden": "true" });
+  var navLabel = h("span", { class: "nav-label-text" });
+  var navTip = h("span", { class: "nav-label", "aria-hidden": "true" }, navLabel);
+  var navTarget = null, navTipTimer = null;
+  navRail.prepend(navHighlight);
+  document.body.append(navTip);
+  navRail.querySelectorAll(".nav-icon").forEach(function (button) { button.removeAttribute("title"); });
+  function hideNavTip() {
+    clearTimeout(navTipTimer);
+    navTarget = null;
+    navRail.classList.remove("nav-tracking");
+    navTip.classList.remove("visible");
+  }
+  function showNavTip(button, keyboard) {
+    if (button === navTarget) return;
+    clearTimeout(navTipTimer);
+    navTarget = button;
+    var tracking = navRail.classList.contains("nav-tracking");
+    navRail.classList.toggle("nav-tracking", !keyboard);
+    var buttonBounds = button.getBoundingClientRect(), railBounds = navRail.getBoundingClientRect();
+    navHighlight.style.translate = (buttonBounds.left - railBounds.left) + "px " + (buttonBounds.top - railBounds.top) + "px";
+    navHighlight.style.width = buttonBounds.width + "px";
+    navHighlight.style.height = buttonBounds.height + "px";
+    if (!tracking && !keyboard) {
+      // The first highlight lands at the hovered button. Only subsequent moves slide.
+      navRail.classList.remove("nav-tracking");
+      navHighlight.getBoundingClientRect();
+      navRail.classList.add("nav-tracking");
+    }
+    function position() {
+      var r = button.getBoundingClientRect();
+      var wasVisible = navTip.classList.contains("visible");
+      var mini = document.documentElement.classList.contains("side-mini");
+      navTip.classList.toggle("nav-label-side", mini);
+      navLabel.textContent = TABS[button.dataset.page].name;
+      var width = navLabel.offsetWidth + 20;
+      var x = mini ? r.right + 9 : r.left + (r.width - width) / 2;
+      x = Math.max(6, Math.min(x, window.innerWidth - width - 6));
+      var y = mini ? r.top + (r.height - 26) / 2 : r.bottom + 8;
+      navTip.style.width = width + "px";
+      navTip.style.translate = x + "px " + y + "px";
+      navTip.style.setProperty("--nav-tail", (r.left + r.width / 2 - x) + "px");
+      navTip.classList.toggle("nav-label-key", keyboard);
+      if (!wasVisible) navTip.getBoundingClientRect();
+      navTip.classList.add("visible");
+      if (!keyboard && window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+        navLabel.getAnimations().forEach(function (animation) { animation.cancel(); });
+        navLabel.animate([{ opacity: .35, translate: "0 2px" }, { opacity: 1, translate: "0" }], { duration: 125 });
+      }
+    }
+    if (keyboard || navTip.classList.contains("visible")) position();
+    else navTipTimer = setTimeout(position, 145);
+  }
+  navRail.addEventListener("pointerover", function (e) {
+    var button = e.target.closest(".nav-icon");
+    if (e.pointerType === "mouse" && button) showNavTip(button, false);
+  });
+  navRail.addEventListener("pointerleave", hideNavTip);
+  navRail.addEventListener("focusin", function (e) {
+    if (e.target.matches(".nav-icon:focus-visible")) showNavTip(e.target, true);
+  });
+  navRail.addEventListener("focusout", function (e) {
+    if (!navRail.contains(e.relatedTarget)) hideNavTip();
+  });
+  navRail.addEventListener("click", hideNavTip);
+  navRail.addEventListener("keydown", function (e) { if (e.key === "Escape") hideNavTip(); });
+  window.addEventListener("blur", hideNavTip);
+  window.addEventListener("resize", hideNavTip);
+
   // The sidebar folds into a strip of icons: by the button at its top or Ctrl + B, and by itself in a window narrower than 900 px.
   // The choice for a wide window is remembered (localStorage sideMini); in a narrow one the button opens the panel
   // only until the window gets wide (or narrow) again.
@@ -1107,6 +1189,7 @@
   function applySide() {
     var folded = SIDE_NARROW.matches ? !side.narrowOpen : side.mini, btn = $("side-toggle");
     if (folded === side.folded) return;
+    hideNavTip();
     // While it slides, nothing spills out of it; while it opens, the wide layout keeps its width.
     if (side.folded !== null && !reducedMotion && !isSolo()) {
       side.el.classList.add("side-moving");
@@ -1180,28 +1263,48 @@
     if (taskCtx) closeTaskCtx();
     setMenu(false);
     setTabMenu(false);
+    if (t.kind !== "tasks") closeTaskFilters();
+    var previous = tabs.shown;
+    if (previous && previous !== t) {
+      previous.scrollTop = els.scroller.scrollTop;
+      if (previous.session) {
+        var feed = els.chat;
+        var atEnd = feed.scrollHeight - feed.clientHeight - feed.scrollTop <= 2;
+        previous.session.scrollTop = atEnd ? null : feed.scrollTop;
+      }
+    }
     tabs.active = i;
+    tabs.shown = t;
     t.usedAt = Date.now();
     state.page = t.kind;
-    if (t.kind === "assistant") showSession(t.session);
-    els.scroller.scrollTop = 0;
+    if (t.session && previous !== t) showSession(t.session);
     render();
     saveTabs();
-    if (t.kind === "assistant") { growInput(); scrollChat(); els.chatInput.focus({ preventScroll: true }); }
+    if (previous !== t) els.scroller.scrollTop = t.scrollTop || 0;
+    if (t.session) {
+      growInput();
+      if (previous !== t) {
+        if (t.session.scrollTop == null) scrollChat(t.session);
+        else els.chat.scrollTop = t.session.scrollTop;
+      }
+      els.chatInput.focus({ preventScroll: true });
+    }
   }
   // Closing a tab with an answer being written stops the answer, like closing a page in a browser.
   function closeTab(i) {
     var t = tabs.list[i];
     if (!t) return;
+    var hadFocus = t.el && t.el.contains(document.activeElement);
     if (t.session) {
       if (t.session.current) stopChat(t.session);
       persist(t.session);
       dropSession(t.session);
     }
     tabs.list.splice(i, 1);
-    if (!tabs.list.length) { tabs.list.push(makeTab("home")); activateTab(0); return; }
+    if (!tabs.list.length) tabs.list.push(makeTab("home"));
     if (i === tabs.active) activateTab(Math.min(i, tabs.list.length - 1));
     else { if (i < tabs.active) tabs.active--; renderTabs(); saveTabs(); }
+    if (hadFocus && document.activeElement === document.body) activeTab().el.focus({ preventScroll: true });
   }
   function saveTabs() {
     if (!isMainWindow) return;
@@ -1230,27 +1333,78 @@
       els.soloTitle.replaceChildren(h("img", { src: "../assets/icon.png", alt: "" }),
         cur ? h("span", { class: "tab-ico", html: ICONS[TABS[cur.kind].icon], "aria-hidden": "true" }) : null, h("span", { text: cur ? tabTitle(cur) : "Snowball.ai" }));
     }
-    els.tabs.replaceChildren.apply(els.tabs, tabs.list.map(function (t, i) {
-      var title = tabTitle(t), on = i === tabs.active;
-      return h("div", { class: "tab" + (on ? " on" : ""), role: "tab", "aria-selected": String(on), tabindex: on ? "0" : "-1", title: title,
-        draggable: "true", "data-i": String(i),
-        onclick: function () { activateTab(i); },
-        onauxclick: function (e) { if (e.button === 1) { e.preventDefault(); closeTab(i); } },
-        oncontextmenu: function (e) { e.preventDefault(); openTabCtx(i, e.clientX, e.clientY); },
-        ondragstart: function (e) { tabDrag.from = i; tabDrag.dropped = false; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/x-snowball-tab", String(i)); },
-        ondragover: function (e) { if (tabDrag.from === null) return; e.preventDefault(); markTabDrop(this, e); },
-        ondragleave: function () { this.classList.remove("drop-before", "drop-after"); },
-        ondrop: function (e) { if (tabDrag.from === null) return; e.preventDefault(); dropTab(i, e); },
-        ondragend: function (e) { endTabDrag(e); },
-        onkeydown: function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activateTab(i); } } },
-        h("span", { class: "tab-ico", html: ICONS[TABS[t.kind].icon], "aria-hidden": "true" }),
-        h("span", { class: "tab-t", text: title }),
-        t.session && t.session.current ? h("span", { class: "tab-busy", title: "Пишет ответ" }) :
-          t.kind === "transcribe" && tr.busy ? h("span", { class: "tab-busy", title: "Идёт расшифровка" }) :
-          t.session && t.session.unread ? h("span", { class: "tab-unread", title: "Есть новый ответ" }) : null,
-        h("button", { type: "button", class: "tab-x", title: "Закрыть вкладку (Ctrl + W)", "aria-label": "Закрыть вкладку «" + title + "»", html: ICONS.x,
-          onclick: function (e) { e.stopPropagation(); closeTab(i); } }));
-    }));
+    var before = Array.from(els.tabs.querySelectorAll(".tab"));
+    var elements = tabs.list.map(function (t, i) {
+      var el = t.el || (t.el = makeTabElement(t)), title = tabTitle(t), on = i === tabs.active;
+      var status = t.session && t.session.current ? "Пишет ответ" : t.kind === "transcribe" && tr.busy ? "Идёт расшифровка" :
+        t.session && t.session.unread ? "Есть новый ответ" : "";
+      el.classList.toggle("on", on);
+      el.setAttribute("aria-selected", String(on));
+      el.tabIndex = on ? 0 : -1;
+      el.dataset.i = String(i);
+      if (el.title !== title) {
+        el.title = title;
+        el.querySelector(".tab-t").textContent = title;
+        el.lastElementChild.setAttribute("aria-label", "Закрыть вкладку «" + title + "»");
+      }
+      var dot = el.querySelector(".tab-status");
+      if (dot.title !== status) {
+        dot.title = status;
+        dot.hidden = !status;
+        dot.classList.toggle("tab-unread", status === "Есть новый ответ");
+        dot.classList.toggle("tab-busy", !!status && status !== "Есть новый ответ");
+      }
+      return el;
+    });
+    if (before.length === elements.length && before.every(function (el, i) { return el === elements[i]; })) return;
+
+    // Measure the visible positions, including any movement from a previous click.
+    var animate = before.length > 0 && !isSolo() && tabDrag.from === null && TAB_MOTION.matches;
+    var positions = new Map(animate ? before.map(function (el) { return [el, el.getBoundingClientRect().left]; }) : []);
+    before.forEach(function (el) {
+      if (el.tabMotion) el.tabMotion.cancel();
+      if (!elements.includes(el)) el.remove();
+    });
+    tabSlot.remove();
+    els.titlebar.classList.remove("catching");
+    elements.forEach(function (el, i) {
+      var at = els.tabs.children[i] || null;
+      if (el !== at) els.tabs.insertBefore(el, at);
+    });
+    if (animate) {
+      var offsets = elements.map(function (el) { return positions.get(el) - el.getBoundingClientRect().left; });
+      elements.forEach(function (el, i) {
+        if (!positions.has(el)) {
+          el.tabMotion = el.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }],
+            { duration: 140, easing: "cubic-bezier(.2,.8,.2,1)" });
+        } else if (Math.abs(offsets[i]) >= 1) {
+          el.tabMotion = el.animate([{ transform: "translateX(" + offsets[i] + "px)" }, { transform: "none" }],
+            { duration: 160, easing: "cubic-bezier(.2,.8,.2,1)" });
+        }
+      });
+    }
+  }
+  function makeTabElement(t) {
+    function index() { return tabs.list.indexOf(t); }
+    return h("div", { class: "tab", role: "tab", draggable: "true",
+      onclick: function () { activateTab(index()); },
+      onauxclick: function (e) { if (e.button === 1) { e.preventDefault(); closeTab(index()); } },
+      oncontextmenu: function (e) { e.preventDefault(); openTabCtx(index(), e.clientX, e.clientY, e.button === 2); },
+      ondragstart: function (e) {
+        tabs.list.forEach(function (tab) { if (tab.el.tabMotion) tab.el.tabMotion.cancel(); });
+        tabDrag.from = index(); tabDrag.dropped = false;
+        e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/x-snowball-tab", String(tabDrag.from));
+      },
+      ondragover: function (e) { if (tabDrag.from === null) return; e.preventDefault(); markTabDrop(this, e); },
+      ondragleave: function () { this.classList.remove("drop-before", "drop-after"); },
+      ondrop: function (e) { if (tabDrag.from === null) return; e.preventDefault(); dropTab(index(), e); },
+      ondragend: function (e) { endTabDrag(e); },
+      onkeydown: function (e) { if (e.target === this && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); activateTab(index()); } } },
+      h("span", { class: "tab-ico", html: ICONS[TABS[t.kind].icon], "aria-hidden": "true" }),
+      h("span", { class: "tab-t" }),
+      h("span", { class: "tab-status", hidden: true }),
+      h("button", { type: "button", class: "tab-x", title: "Закрыть вкладку (Ctrl + W)", html: ICONS.x,
+        onclick: function (e) { e.stopPropagation(); closeTab(index()); } }));
   }
   // Dragging a tab: dropped on another tab it goes before or after it (by the half it was dropped on);
   // dropped outside the window it opens in a window of its own right there.
@@ -1266,7 +1420,7 @@
     var el = els.tabs.children[i], r = el.getBoundingClientRect();
     var to = e.clientX > r.left + r.width / 2 ? i + 1 : i;
     if (from < to) to--;
-    if (to === from) { renderTabs(); return; }
+    if (to === from) { el.classList.remove("drop-before", "drop-after"); return; }
     var activeT = activeTab(), t = tabs.list.splice(from, 1)[0];
     tabs.list.splice(to, 0, t);
     tabs.active = tabs.list.indexOf(activeT);
@@ -1374,7 +1528,8 @@
   // Right click on a tab.
   var ctxMenu = h("div", { class: "menu tab-ctx", role: "menu", hidden: true });
   document.body.append(ctxMenu);
-  function openTabCtx(i, x, y) {
+  function openTabCtx(i, x, y, fromPointer) {
+    ctxMenu.toggleAttribute("data-pointer-open", !!fromPointer);
     setTabMenu(false);
     var item = function (label, ic, fn) {
       return h("button", { type: "button", role: "menuitem", onclick: function () { ctxMenu.hidden = true; fn(); } },
@@ -1404,7 +1559,8 @@
   window.addEventListener("blur", function () { ctxMenu.hidden = true; });
 
   // "+": what a new tab shows.
-  function setTabMenu(open) {
+  function setTabMenu(open, fromPointer) {
+    els.tabMenu.toggleAttribute("data-pointer-open", !!(open && fromPointer));
     els.tabMenu.hidden = !open;
     els.tabPlus.setAttribute("aria-expanded", String(open));
     if (!open) return;
@@ -1417,10 +1573,11 @@
     })));
     var r = els.tabPlus.getBoundingClientRect();
     els.tabMenu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 300)) + "px";
+    els.tabMenu.style.setProperty("--menu-anchor-x", (r.left + r.width / 2 - els.tabMenu.offsetLeft) + "px");
     var first = els.tabMenu.querySelector("button");
     if (first) first.focus();
   }
-  els.tabPlus.addEventListener("click", function () { setTabMenu(els.tabMenu.hidden); });
+  els.tabPlus.addEventListener("click", function (e) { setTabMenu(els.tabMenu.hidden, e.detail > 0); });
   els.tabMenu.addEventListener("keydown", function (e) {
     var items = Array.prototype.slice.call(els.tabMenu.querySelectorAll("button"));
     var i = items.indexOf(document.activeElement);
@@ -1565,7 +1722,7 @@
     $("home-tasks-empty").hidden = !!tasks.length;
     $("home-tasks").replaceChildren(...tasks.slice(0, 3).map(function (t) {
       return homeRow(t.title, t.groupId ? taskGroupName(t.groupId) : "",
-        h("span", { class: "home-task-mark", html: TICONS.clock, "aria-hidden": "true" }),
+        h("span", { class: "home-task-mark " + colClass(t.status), html: TICONS.clock, "aria-hidden": "true" }),
         function () { setPage("tasks"); openTask(t.id); });
     }));
     var recent = state.items.slice().sort(function (a, b) {
@@ -1855,7 +2012,8 @@
       if (open) focusSubItem(open);
     }
   }
-  function setMenu(open) {
+  function setMenu(open, fromPointer) {
+    els.menu.toggleAttribute("data-pointer-open", !!(open && fromPointer));
     els.menu.hidden = !open;
     els.menuBtn.setAttribute("aria-expanded", String(open));
     if (!open) { openSub(null); return; }
@@ -1947,7 +2105,7 @@
       });
     });
   });
-  els.menuBtn.addEventListener("click", function () { setMenu(els.menu.hidden); });
+  els.menuBtn.addEventListener("click", function (e) { setMenu(els.menu.hidden, e.detail > 0); });
   document.addEventListener("mousedown", function (e) {
     if (!els.menu.hidden && !els.menu.contains(e.target) && !els.menuBtn.contains(e.target)) setMenu(false);
   });
@@ -2413,13 +2571,29 @@
     var firstHour = Math.min(7, list.length ? +list[0].from.slice(0, 2) : 7);
     var rows = [];
     for (var hr = firstHour; hr <= 23; hr++) {
-      var inHour = list.filter(function (e) { return +e.from.slice(0, 2) === hr; });
       rows.push(h("div", { class: "cal-hour" }, h("span", { class: "t", text: pad2(hr) + ":00" }),
-        h("div", { class: "slot" + (inHour.length ? "" : " empty"), title: inHour.length ? null : "Добавить дело на " + pad2(hr) + ":00",
-          onclick: (function (hr) { return function () { openEventForm(null, pad2(hr) + ":00"); }; })(hr) },
-          inHour.map(eventBlock))));
+        h("div", { class: "slot empty", title: "Добавить дело на " + pad2(hr) + ":00",
+          onclick: (function (hr) { return function () { openEventForm(null, pad2(hr) + ":00"); }; })(hr) })));
     }
     els.calTimeline.replaceChildren.apply(els.calTimeline, rows);
+    // Position each event against the hour grid, including its minutes and duration.
+    var lanes = [], placed = [];
+    list.slice().sort(function (a, b) { return minutesOf(a.from) - minutesOf(b.from); }).forEach(function (e) {
+      var start = minutesOf(e.from), end = e.to ? minutesOf(e.to) : start + 30;
+      var lane = lanes.findIndex(function (last) { return last <= start; });
+      if (lane < 0) { lane = lanes.length; lanes.push(end); } else lanes[lane] = end;
+      placed.push({ event: e, start: start, end: end, lane: lane });
+    });
+    placed.forEach(function (item) {
+      var block = eventBlock(item.event);
+      block.classList.add("cal-timeline-event");
+      block.style.top = ((item.start - firstHour * 60) / 60 * 46) + "px";
+      block.style.height = Math.max(24, (item.end - item.start) / 60 * 46) + "px";
+      block.style.left = "calc(46px + (100% - 50px) * " + (item.lane / lanes.length) + ")";
+      block.style.width = "calc((100% - 50px) * " + (1 / lanes.length) + " - 2px)";
+      block.title = timeRange(item.event) + " " + evName(item.event) + (item.event.note ? " — " + item.event.note : "");
+      els.calTimeline.append(block);
+    });
     var now = new Date(), row = rows[now.getHours() - firstHour];
     if (k === dayKey(now) && row) {
       var line = h("div", { class: "cal-now", "aria-hidden": "true" });
@@ -2550,12 +2724,13 @@
   }
 
   /* the view switcher */
-  function setCalViewMenu(open) {
+  function setCalViewMenu(open, fromPointer) {
+    els.calViewMenu.toggleAttribute("data-pointer-open", !!(open && fromPointer));
     els.calViewMenu.hidden = !open;
     els.calViewBtn.setAttribute("aria-expanded", String(open));
     if (open) { var c = els.calViewMenu.querySelector('[aria-checked="true"]'); if (c) c.focus(); }
   }
-  els.calViewBtn.addEventListener("click", function () { setCalViewMenu(els.calViewMenu.hidden); });
+  els.calViewBtn.addEventListener("click", function (e) { setCalViewMenu(els.calViewMenu.hidden, e.detail > 0); });
   els.calViewMenu.addEventListener("click", function (e) {
     var b = e.target.closest("[data-view]");
     if (!b) return;
@@ -3601,6 +3776,7 @@
   }
   function clearChat(se) {
     se = se || chat;
+    se.scrollTop = null;
     se.attach = [];
     if (se === chat) renderAttach();
     se.id = null;
@@ -4066,6 +4242,8 @@
       h("span", { class: "mm-tick", html: ICONS.check, "aria-hidden": "true" }));
   }
   function renderModelMenu() {
+    clearTimeout(effortTimer);
+    els.modelMenu.removeAttribute("data-pointer-open");
     var a = assistantState();
     var kids = [];
     if (!a.hasKey) {
@@ -4085,27 +4263,42 @@
     var list = h("div", { class: "menu submenu mm-efforts", role: "menu", "aria-label": "Размышления" },
       EFFORTS.map(function (e) { return modelOption(e, e.id === a.effort, function () { pickOption("effort", e); }); }));
     var row = h("button", { type: "button", class: "mm-item has-sub", "aria-haspopup": "true", "aria-expanded": String(effortOpen),
-      onclick: function () { effortOpen = !effortOpen; wrap.classList.toggle("open", effortOpen); row.setAttribute("aria-expanded", String(effortOpen)); if (effortOpen) { fitSubmenu(list); focusEffort(); } } },
+      onclick: function (e) {
+        showEfforts(!effortOpen, e.detail > 0);
+        if (effortOpen) focusEffort();
+      } },
       h("span", { class: "mm-text" }, h("span", { class: "mm-name", text: "Размышления" })),
       h("span", { class: "sub-value", text: effort.name }),
       h("span", { class: "sub-chev", html: ICONS.right, "aria-hidden": "true" }));
     var wrap = h("div", { class: "sub-wrap" + (effortOpen ? " open" : "") }, row, list);
+    function showEfforts(open, fromPointer) {
+      clearTimeout(effortTimer);
+      if (effortOpen === open) return;
+      effortOpen = open;
+      wrap.toggleAttribute("data-pointer-open", !!(open && fromPointer));
+      wrap.classList.toggle("open", open);
+      row.setAttribute("aria-expanded", String(open));
+      if (open) fitSubmenu(list);
+    }
     // Like the profile menu: the list stays open for a moment after the mouse leaves, so it can be reached.
-    wrap.addEventListener("mouseenter", function () { clearTimeout(effortTimer); effortOpen = true; wrap.classList.add("open"); row.setAttribute("aria-expanded", "true"); fitSubmenu(list); });
+    wrap.addEventListener("mouseenter", function () { showEfforts(true, true); });
     wrap.addEventListener("mouseleave", function () {
       clearTimeout(effortTimer);
       effortTimer = setTimeout(function () {
         if (wrap.contains(document.activeElement) && document.activeElement !== row) return;
-        effortOpen = false; wrap.classList.remove("open"); row.setAttribute("aria-expanded", "false");
+        showEfforts(false);
       }, 350);
     });
     kids.push(wrap);
     els.modelMenu.replaceChildren.apply(els.modelMenu, kids);
+    if (effortOpen && !els.modelMenu.hidden) fitSubmenu(list);
   }
   function focusEffort() { var f = els.modelMenu.querySelector('.mm-efforts [aria-checked="true"]') || els.modelMenu.querySelector(".mm-efforts button"); if (f) f.focus(); }
-  function setModelMenu(open) {
+  function setModelMenu(open, fromPointer) {
+    clearTimeout(effortTimer);
     if (!open) effortOpen = false;
     if (open) renderModelMenu();
+    els.modelMenu.toggleAttribute("data-pointer-open", !!(open && fromPointer));
     els.modelMenu.hidden = !open;
     els.modelBtn.setAttribute("aria-expanded", String(open));
     if (open) { var c = els.modelMenu.querySelector(':scope > .mm-item[aria-checked="true"]') || els.modelMenu.querySelector(".mm-item"); if (c) c.focus(); }
@@ -4123,19 +4316,24 @@
       if (f) f.focus();
     });
   }
-  els.modelBtn.addEventListener("click", function () { setModelMenu(els.modelMenu.hidden); });
+  els.modelBtn.addEventListener("click", function (e) { setModelMenu(els.modelMenu.hidden, e.detail > 0); });
   document.addEventListener("mousedown", function (e) {
     if (!els.modelMenu.hidden && !els.modelMenu.contains(e.target) && !els.modelBtn.contains(e.target)) setModelMenu(false);
   });
   els.modelMenu.addEventListener("keydown", function (e) {
-    var inList = document.activeElement && document.activeElement.closest(".mm-efforts");
+    var inList = e.target.closest(".mm-efforts");
     var items = Array.prototype.slice.call(els.modelMenu.querySelectorAll(inList ? ".mm-efforts .mm-item" : ":scope > .mm-item, :scope > .sub-wrap > .mm-item"));
     var i = items.indexOf(document.activeElement);
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setModelMenu(false); els.modelBtn.focus(); }
     else if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
     else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
     else if (e.key === "ArrowRight" && document.activeElement.classList.contains("has-sub")) { e.preventDefault(); document.activeElement.click(); }
-    else if (e.key === "ArrowLeft" && inList) { e.preventDefault(); effortOpen = false; var w = inList.closest(".sub-wrap"); w.classList.remove("open"); w.querySelector(".has-sub").focus(); }
+    else if (e.key === "ArrowLeft" && inList) {
+      e.preventDefault();
+      var row = inList.closest(".sub-wrap").querySelector(".has-sub");
+      row.click();
+      row.focus();
+    }
   });
 
   /* ---------- price estimate before sending ---------- */
@@ -4412,13 +4610,14 @@
   document.body.append(taskCtx);
   var taskCtxId = null;
   function closeTaskCtx() { taskCtx.hidden = true; taskCtxId = null; }
-  function openTaskCtx(t, x, y, targets) {
+  function openTaskCtx(t, x, y, targets, fromPointer) {
+    taskCtx.toggleAttribute("data-pointer-open", !!fromPointer);
     ctxMenu.hidden = true; setMenu(false); setTabMenu(false);
     taskCtxId = t.id;
     taskCtx.dataset.level = targets ? "columns" : "actions";
     var items = [h("p", { class: "menu-label", text: targets ? "Переместить в столбец" : t.title })];
     if (targets) {
-      items.push(h("button", { type: "button", role: "menuitem", text: "← Назад", onclick: function () { openTaskCtx(t, x, y, false); } }));
+      items.push(h("button", { type: "button", role: "menuitem", text: "← Назад", onclick: function (e) { openTaskCtx(t, x, y, false, e.detail > 0); } }));
       taskCols().forEach(function (c) {
         var current = t.status === c.id && !t.parentId && !t.archivedAt;
         items.push(h("button", { type: "button", role: "menuitem", "data-column": c.id, disabled: current,
@@ -4427,11 +4626,11 @@
             if (!taskCols().some(function (col) { return col.id === c.id; })) { toast("Этот столбец уже удалили. Откройте меню заново."); return; }
             saveTaskNow({ id: t.id, status: c.id, parentId: "", archivedAt: 0,
               expectedFields: { status: JSON.stringify(t.status), parentId: JSON.stringify(t.parentId), archivedAt: JSON.stringify(t.archivedAt) } }).then(function (r) { if (r) toast("Задача перемещена: " + c.name); });
-          } }, h("span", { text: c.name }), current ? h("small", { text: "Сейчас здесь" }) : null));
+          } }, taskStatusDot(c.id), h("span", { text: c.name }), current ? h("small", { text: "Сейчас здесь" }) : null));
       });
     } else {
       items.push(h("button", { type: "button", role: "menuitem", "data-task-action": "move", "aria-haspopup": "menu",
-        onclick: function () { openTaskCtx(t, x, y, true); },
+        onclick: function (e) { openTaskCtx(t, x, y, true, e.detail > 0); },
         onkeydown: function (e) { if (e.key === "ArrowRight") { e.preventDefault(); openTaskCtx(t, x, y, true); } } },
         icon("right"), h("span", { text: "Переместить в столбец" })));
       items.push(h("button", { type: "button", role: "menuitem", text: "Открыть задачу", onclick: function () { closeTaskCtx(); openTask(t.id); } }));
@@ -4498,6 +4697,7 @@
   function colName(id) { return colOf(id).name; }
   // The colour of a column: its own for the three base ones, one of six for the user's.
   function colClass(id) { var c = colOf(id); return c.base ? "tc-" + c.id : "tcc-" + (c.color || 0); }
+  function taskStatusDot(id) { return h("i", { class: "task-status-dot " + colClass(id), "aria-hidden": "true" }); }
   // The same tag always gets the same of six colours.
   function tagClass(tag) {
     var n = 0, s = String(tag).toLowerCase();
@@ -4519,7 +4719,7 @@
   function taskMarks(t, noDue) {
     var marks = [];
     if (noDue && t.groupId) marks.push(h("span", { class: "tmark", text: taskGroupName(t.groupId) }));
-    if (t.priority) marks.push(h("span", { class: "tmark p" + t.priority }, PRIORITIES[t.priority]));
+    if (t.priority) marks.push(h("span", { class: "tmark task-priority p" + t.priority }, PRIORITIES[t.priority]));
     (t.tags || []).forEach(function (g) { marks.push(h("span", { class: "tmark tag " + tagClass(g) }, g)); });
     if (t.due && !noDue) {
       var d = dueInfo(t);
@@ -4670,7 +4870,17 @@
     var groupMenu = null;
     if (g.id && state.taskGroups.some(function (x) { return x.id === g.id; })) {
       var menu = h("div", { class: "tcol-pop task-group-pop", role: "menu", hidden: true });
-      var more = h("button", { type: "button", class: "task-group-rename", title: "Действия с подгруппой", "aria-label": "Действия с подгруппой «" + g.name + "»", "aria-haspopup": "menu", "aria-expanded": "false", onclick: function (e) { e.stopPropagation(); menu.hidden = !menu.hidden; more.setAttribute("aria-expanded", String(!menu.hidden)); } }, "⋯");
+      var more = h("button", {
+        type: "button", class: "task-group-rename", title: "Действия с подгруппой",
+        "aria-label": "Действия с подгруппой «" + g.name + "»", "aria-haspopup": "menu", "aria-expanded": "false",
+        onclick: function (e) {
+          e.stopPropagation();
+          menu.toggleAttribute("data-pointer-open", menu.hidden && e.detail > 0);
+          menu.hidden = !menu.hidden;
+          more.setAttribute("aria-expanded", String(!menu.hidden));
+          if (!menu.hidden) menu.querySelector("button")?.focus();
+        }
+      }, "⋯");
       var rename = h("button", { type: "button", role: "menuitem", onclick: function () { tb.groupForm = { id: g.id, name: g.name, expectedName: g.name }; renderTasks(); } }, icon("pencil"), "Переименовать");
       var remove = h("button", { type: "button", role: "menuitem", class: "danger", onclick: function () {
         menu.replaceChildren(h("p", { class: "task-group-confirm", text: "Удалить подгруппу во всех столбцах? Задачи останутся без подгруппы, в том числе в архиве." }),
@@ -4678,6 +4888,9 @@
           h("button", { type: "button", onclick: function () { menu.hidden = true; more.setAttribute("aria-expanded", "false"); menu.replaceChildren(rename, remove); } }, "Отмена"));
       } }, icon("trash"), "Удалить подгруппу");
       menu.append(rename, remove);
+      menu.addEventListener("keydown", function (e) {
+        dropdownMenuKeys(e, menu, function () { menu.hidden = true; more.setAttribute("aria-expanded", "false"); more.focus(); });
+      });
       groupMenu = h("div", { class: "task-group-menu" }, more, menu);
     }
     var head = h("div", { class: "task-group-head" },
@@ -4743,7 +4956,7 @@
     var cls = "task" + (t.status === "done" ? " is-done" : "") + (tb.open === t.id ? " sel" : "") + (tb.fresh.indexOf(t.id) !== -1 ? " fresh" : "");
     var el = h("div", { class: cls, draggable: "true", "data-id": t.id, tabindex: "0", title: "Перетащите на середину другой задачи, чтобы вложить её; на верхний край — поставить перед ней",
       onclick: function (e) { e.stopPropagation(); openTask(t.id); },
-      oncontextmenu: function (e) { e.preventDefault(); e.stopPropagation(); openTaskCtx(t, e.clientX, e.clientY); },
+      oncontextmenu: function (e) { e.preventDefault(); e.stopPropagation(); openTaskCtx(t, e.clientX, e.clientY, false, e.button === 2); },
       onkeydown: function (e) { if (e.key === "Enter" && e.target === el) openTask(t.id); else taskContextKeys(e, t, el); } },
       taskCheck(t), h("span", { class: "task-t" }, taskNumberMark(t), t.title), taskMarks(t));
     el.addEventListener("dragstart", function (e) {
@@ -5177,20 +5390,188 @@
     var q = norm(tf.q);
     return taskSearchMatches(t, q);
   }
+  function positionDropdown(menu, control, minWidth) {
+    var r = control.getBoundingClientRect(), gap = 6;
+    var width = Math.min(Math.max(r.width, minWidth), window.innerWidth - 16);
+    var below = window.innerHeight - r.bottom - 14, above = r.top - 14;
+    var up = below < Math.min(menu.scrollHeight, 180) && above > below;
+    menu.classList.toggle("opens-up", up);
+    menu.style.width = width + "px";
+    menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) + "px";
+    menu.style.top = up ? "auto" : (r.bottom + gap) + "px";
+    menu.style.bottom = up ? (window.innerHeight - r.top + gap) + "px" : "auto";
+    menu.style.maxHeight = Math.max(0, Math.min(320, up ? above : below)) + "px";
+  }
+  function dropdownMenuKeys(e, menu, close) {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    var rows = Array.from(menu.querySelectorAll("button:not(:disabled)")), at = rows.indexOf(e.target);
+    if (!rows.length) return;
+    e.preventDefault();
+    rows[(at + rows.length + (e.key === "ArrowDown" ? 1 : -1)) % rows.length].focus();
+  }
+  function taskTagSuggestions(input, tags, onPick) {
+    var menu = h("div", { id: "tp-tag-list", class: "menu dropdown-pop task-tag-suggestions",
+      popover: "auto", role: "listbox", "aria-label": "Подсказки тегов" });
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", menu.id);
+    input.setAttribute("aria-expanded", "false");
+    var active = -1, entries = [];
+    function close() { if (menu.matches(":popover-open")) menu.hidePopover(); }
+    function choose(tag) { input.value = tag; close(); onPick(); }
+    function open(fromPointer) {
+      var query = input.value.trim().toLowerCase();
+      var matches = tags.filter(function (tag) { return tag.toLowerCase().includes(query); });
+      if (!matches.length) { close(); return; }
+      if (!menu.matches(":popover-open")) menu.toggleAttribute("data-pointer-open", fromPointer);
+      active = -1;
+      input.removeAttribute("aria-activedescendant");
+      entries = matches.map(function (tag, index) {
+        return h("button", { id: "tp-tag-choice-" + index, type: "button", role: "option", tabindex: "-1",
+          "aria-selected": "false", onpointerdown: function (e) { e.preventDefault(); }, onclick: function () { choose(tag); } },
+          h("span", { class: "task-filter-dot " + tagClass(tag), "aria-hidden": "true" }),
+          h("span", { class: "task-filter-caption", text: tag }));
+      });
+      menu.replaceChildren.apply(menu, entries);
+      if (!menu.matches(":popover-open")) menu.showPopover({ source: input });
+      positionDropdown(menu, input, 180);
+    }
+    menu.addEventListener("beforetoggle", function (e) {
+      input.setAttribute("aria-expanded", String(e.newState === "open"));
+      if (e.newState === "closed") input.removeAttribute("aria-activedescendant");
+    });
+    input.addEventListener("click", function (e) { open(e.detail > 0); });
+    input.addEventListener("input", function (e) { if (!e.isComposing) open(false); });
+    input.addEventListener("blur", close);
+    input.addEventListener("keydown", function (e) {
+      if (e.isComposing) return;
+      var shown = menu.matches(":popover-open");
+      if (e.key === "Escape" && shown) { e.preventDefault(); e.stopPropagation(); close(); return; }
+      if (e.key === "Enter" && shown && active >= 0) {
+        e.preventDefault(); e.stopImmediatePropagation(); entries[active].click(); return;
+      }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      if (!shown) open(false);
+      if (!menu.matches(":popover-open")) return;
+      e.preventDefault();
+      if (active >= 0) entries[active].setAttribute("aria-selected", "false");
+      active = active < 0 ? (e.key === "ArrowDown" ? 0 : entries.length - 1)
+        : (active + entries.length + (e.key === "ArrowDown" ? 1 : -1)) % entries.length;
+      entries[active].setAttribute("aria-selected", "true");
+      input.setAttribute("aria-activedescendant", entries[active].id);
+      entries[active].scrollIntoView({ block: "nearest" });
+    });
+    return menu;
+  }
+  // Both filters use a real popup so the list sits over the board and can scroll independently.
+  function taskFilter(button, pick) {
+    var name = button.getAttribute("aria-label");
+    var id = button.id + "-menu";
+    var caption = h("span", { class: "task-filter-caption" });
+    var marker = h("span", { class: "task-filter-dot", "aria-hidden": "true" });
+    var menu = h("div", { id: id, class: "menu dropdown-pop task-filter-menu", popover: "auto", role: "menu", "aria-label": name });
+    button.append(marker, caption, icon("chevron"));
+    button.setAttribute("aria-controls", id);
+    button.after(menu);
+    var optionsKey;
+    function items() { return Array.from(menu.querySelectorAll("button")); }
+    function close(restoreFocus) {
+      if (!menu.matches(":popover-open")) return;
+      menu.hidePopover();
+      if (restoreFocus) button.focus({ preventScroll: true });
+    }
+    function open(fromPointer, last) {
+      menu.toggleAttribute("data-pointer-open", fromPointer);
+      menu.showPopover({ source: button });
+      positionDropdown(menu, button, 220);
+      if (fromPointer) return;
+      var chosen = last ? items().at(-1) : menu.querySelector('[aria-checked="true"]') || items()[0];
+      if (chosen) chosen.focus();
+    }
+    menu.addEventListener("beforetoggle", function (e) {
+      button.setAttribute("aria-expanded", String(e.newState === "open"));
+    });
+    button.addEventListener("click", function (e) {
+      if (menu.matches(":popover-open")) close(false);
+      else open(e.detail > 0, false);
+    });
+    button.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && menu.matches(":popover-open")) {
+        e.preventDefault();
+        e.stopPropagation();
+        close(true);
+        return;
+      }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      if (!menu.matches(":popover-open")) open(false, e.key === "ArrowUp");
+      else (menu.querySelector('[aria-checked="true"]') || items()[0])?.focus();
+    });
+    menu.addEventListener("keydown", function (e) {
+      var choices = items(), at = choices.indexOf(e.target), size = choices.length;
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); }
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+        e.preventDefault();
+        var next = e.key === "Home" ? 0 : e.key === "End" ? size - 1 : (at + size + (e.key === "ArrowDown" ? 1 : -1)) % size;
+        choices[next]?.focus();
+      }
+    });
+    menu.addEventListener("focusout", function (e) {
+      if (e.relatedTarget && e.relatedTarget !== button && !menu.contains(e.relatedTarget)) close(false);
+    });
+    window.addEventListener("resize", function () { if (menu.matches(":popover-open")) positionDropdown(menu, button, 220); });
+    window.addEventListener("scroll", function (e) { if (e.target !== menu) close(false); }, true);
+    return {
+      close: close,
+      update: function (options, value, disabled) {
+        var key = JSON.stringify(options), focused = menu.contains(document.activeElement) && document.activeElement.dataset.value;
+        if (optionsKey !== key) {
+          optionsKey = key;
+          menu.replaceChildren.apply(menu, options.map(function (option) {
+            return h("button", { type: "button", role: "menuitemradio", "data-value": option.value, onclick: function () {
+              close(true);
+              pick(option.value);
+            } },
+            h("span", { class: "task-filter-dot " + (option.color || ""), "aria-hidden": "true" }),
+            h("span", { class: "task-filter-caption", text: option.label }),
+            h("span", { class: "ico tick", "aria-hidden": "true", html: ICONS.check }));
+          }));
+        }
+        var selected = options.find(function (option) { return option.value === value; }) || options[0];
+        marker.className = "task-filter-dot " + (selected.color || "");
+        caption.textContent = selected.label;
+        caption.title = selected.label;
+        button.setAttribute("aria-label", name + " — " + selected.label);
+        items().forEach(function (item) { item.setAttribute("aria-checked", String(item.dataset.value === selected.value)); });
+        button.disabled = disabled;
+        if (disabled) close(false);
+        else if (focused !== false && menu.matches(":popover-open") && !menu.contains(document.activeElement)) {
+          var row = items().find(function (item) { return item.dataset.value === focused; }) || menu.querySelector('[aria-checked="true"]');
+          row?.focus();
+          positionDropdown(menu, button, 220);
+        }
+      }
+    };
+  }
+  var tagFilter = taskFilter(els.tfTag, function (value) { tf.tag = value; renderTasks(); });
+  var priorityFilter = taskFilter(els.tfPrio, function (value) { tf.prio = Number(value); renderTasks(); });
+  var priorityOptions = [
+    { value: "0", label: "Любая важность" },
+    { value: "2", label: "Только срочные", color: "task-priority p2" },
+    { value: "1", label: "Важные и срочные", color: "task-filter-dot-mixed" }
+  ];
+  function closeTaskFilters() { tagFilter.close(false); priorityFilter.close(false); }
   function renderTaskFilters() {
     els.tview.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === tf.view)); });
     var tags = [];
     state.tasks.forEach(function (t) { (t.tags || []).forEach(function (g) { if (tags.indexOf(g) === -1) tags.push(g); }); });
     tags.sort(function (a, b) { return a.localeCompare(b, "ru"); });
     if (tf.tag && tags.indexOf(tf.tag) === -1) tags.unshift(tf.tag);
-    var key = tags.join("\n");
-    if (els.tfTag.dataset.key !== key) {
-      els.tfTag.dataset.key = key;
-      els.tfTag.replaceChildren.apply(els.tfTag, [h("option", { value: "" }, "Все теги")].concat(tags.map(function (g) { return h("option", { value: g }, g); })));
-    }
-    els.tfTag.value = tf.tag;
-    els.tfTag.disabled = !tags.length;
-    els.tfPrio.value = String(tf.prio);
+    tagFilter.update([{ value: "", label: "Все теги" }].concat(tags.map(function (tag) {
+      return { value: tag, label: tag, color: tagClass(tag) };
+    })), tf.tag, !tags.length);
+    priorityFilter.update(priorityOptions, String(tf.prio), false);
     els.tfReset.hidden = !(tf.q || tf.tag || tf.prio);
   }
   els.tview.addEventListener("click", function (e) {
@@ -5199,13 +5580,22 @@
   });
   els.tsearch.addEventListener("input", function () { tf.q = els.tsearch.value.trim(); renderTasks(); });
   els.tsearch.addEventListener("keydown", function (e) { if (e.key === "Escape" && els.tsearch.value) { e.stopPropagation(); els.tsearch.value = ""; tf.q = ""; renderTasks(); } });
-  els.tfTag.addEventListener("change", function () { tf.tag = els.tfTag.value; renderTasks(); });
-  els.tfPrio.addEventListener("change", function () { tf.prio = Number(els.tfPrio.value) || 0; renderTasks(); });
   els.tfReset.addEventListener("click", function () { tf.q = ""; tf.tag = ""; tf.prio = 0; els.tsearch.value = ""; renderTasks(); });
 
   /* ---------- the user's own columns ---------- */
   // The three base columns always stay (a lock in the header). The user's own sit before «Готово»; their «⋯» menu
   // renames, moves and deletes them. When a column is deleted its tasks go to «Предстоит», and «Отменить» brings it all back.
+  function toggleColumnMenu(id, e) {
+    e.stopPropagation();
+    tb.colMenu = tb.colMenu === id ? null : id;
+    tb.colMenuPointer = !!tb.colMenu && e.detail > 0;
+    renderTasks();
+    tb.colMenuPointer = false;
+    if (tb.colMenu || !e.detail) {
+      var wrap = els.board.querySelector('.tcol-menu[data-column="' + CSS.escape(id) + '"]');
+      wrap?.querySelector(tb.colMenu ? ".tcol-pop button" : ".tcol-more")?.focus();
+    }
+  }
   function columnHead(c, ci, count) {
     if (tb.renaming === c.id) {
       var inp = h("input", { type: "text", class: "tcol-in", value: c.name, maxlength: "40", "aria-label": "Название столбца" });
@@ -5226,16 +5616,18 @@
     }
     var cols = taskCols(), custom = cols.filter(function (x) { return !x.base; }), at = custom.indexOf(c);
     var side;
+    var menuProps = { class: "tcol-pop", role: "menu", "data-pointer-open": tb.colMenuPointer,
+      onkeydown: function (e) { dropdownMenuKeys(e, e.currentTarget, function () { toggleColumnMenu(c.id, e); }); } };
     var item = function (iconName, label, fn, cls) {
       return h("button", { type: "button", role: "menuitem", class: cls || "", onclick: function (e) { e.stopPropagation(); tb.colMenu = null; fn(); } }, icon(iconName), label);
     };
     if (c.id === "done") {
       var doneLeft = (state.tasks || []).filter(function (t) { return t.status === "done" && !t.archivedAt; }).length;
-      side = h("div", { class: "tcol-menu" },
+      side = h("div", { class: "tcol-menu", "data-column": c.id },
         h("button", { type: "button", class: "tcol-more", html: ICONS.dots, title: "Архив выполненных задач", "aria-label": "Архив выполненных задач",
           "aria-haspopup": "true", "aria-expanded": String(tb.colMenu === c.id),
-          onclick: function (e) { e.stopPropagation(); tb.colMenu = tb.colMenu === c.id ? null : c.id; renderTasks(); } }),
-        tb.colMenu === c.id ? h("div", { class: "tcol-pop", role: "menu" },
+          onclick: function (e) { toggleColumnMenu(c.id, e); } }),
+        tb.colMenu === c.id ? h("div", menuProps,
           doneLeft ? item("archive", "Убрать в архив сейчас (" + doneLeft + ")", function () { archiveNow(); }) : null,
           item("archive", "Открыть архив", function () { setTaskView("archive"); }),
           h("p", { class: "tcol-pop-h", text: "Убирать в архив само" }),
@@ -5243,21 +5635,21 @@
             var on = state.taskArchiveMode === m.id;
             return h("button", { type: "button", role: "menuitemradio", "aria-checked": String(on), class: on ? "on" : "", title: m.hint,
               onclick: function (e) { e.stopPropagation(); tb.colMenu = null; setArchiveMode(m.id); } },
-              h("span", { class: "ico", html: on ? ICONS.check : "", "aria-hidden": "true" }), h("span", null, m.name, h("small", { text: m.hint })));
+              h("span", null, m.name, h("small", { text: m.hint })), h("span", { class: "ico tick", html: ICONS.check, "aria-hidden": "true" }));
           })) : null);
     } else if (c.base) side = h("span", { class: "tcol-lock", html: ICONS.lock, title: "Основной столбец: его нельзя удалить или переименовать" });
     else {
-      side = h("div", { class: "tcol-menu" },
+      side = h("div", { class: "tcol-menu", "data-column": c.id },
         h("button", { type: "button", class: "tcol-more", html: ICONS.dots, title: "Действия со столбцом", "aria-label": "Действия со столбцом «" + c.name + "»",
           "aria-haspopup": "true", "aria-expanded": String(tb.colMenu === c.id),
-          onclick: function (e) { e.stopPropagation(); tb.colMenu = tb.colMenu === c.id ? null : c.id; renderTasks(); } }),
-        tb.colMenu === c.id ? h("div", { class: "tcol-pop", role: "menu" },
+          onclick: function (e) { toggleColumnMenu(c.id, e); } }),
+        tb.colMenu === c.id ? h("div", menuProps,
           item("pencil", "Переименовать", function () { tb.renaming = c.id; renderTasks(); }),
           at > 0 ? item("left", "Сдвинуть левее", function () { call(api.columnMove(c.id, -1)).then(function () { render(); }); }) : null,
           at < custom.length - 1 ? item("right", "Сдвинуть правее", function () { call(api.columnMove(c.id, 1)).then(function () { render(); }); }) : null,
           item("trash", "Удалить столбец", function () { removeColumn(c); }, "danger")) : null);
     }
-    return h("div", { class: "tcol-h" }, h("span", { class: "tcol-name" }, h("i", { "aria-hidden": "true" }), c.name), h("span", { class: "tcol-n", text: String(count) }), side);
+    return h("div", { class: "tcol-h" }, h("span", { class: "tcol-name" }, taskStatusDot(c.id), c.name), h("span", { class: "tcol-n", text: String(count) }), side);
   }
   /* ---------- the archive of done tasks ---------- */
   // Done tasks leave the board: by «Убрать в архив» at the bottom of «Готово», by the assistant, or by themselves
@@ -5388,15 +5780,15 @@
     var d = t.due && !inArchive ? dueInfo(t) : null;
     var cls = "trow " + colClass(t.status) + (t.status === "done" ? " is-done" : "") + (tb.open === t.id ? " sel" : "") + (tb.fresh.indexOf(t.id) !== -1 ? " fresh" : "");
     var el = h("div", { class: cls, tabindex: "0", "data-id": t.id, onclick: function () { openTask(t.id); },
-      oncontextmenu: function (e) { e.preventDefault(); e.stopPropagation(); openTaskCtx(t, e.clientX, e.clientY); },
+      oncontextmenu: function (e) { e.preventDefault(); e.stopPropagation(); openTaskCtx(t, e.clientX, e.clientY, false, e.button === 2); },
       onkeydown: function (e) { if (e.key === "Enter" && e.target === el) openTask(t.id); else taskContextKeys(e, t, el); } },
       taskCheck(t),
       h("div", { class: "trow-main" }, h("span", { class: "task-t" }, taskNumberMark(t), t.title),
         taskParent(t) ? h("span", { class: "tmark", text: "Подзадача: " + taskParent(t).title }) : null, taskMarks(t, true)),
       h("div", { class: "trow-side" },
         d ? h("span", { class: "tmark due" + (d.late ? " late" : d.today ? " today" : "") }, icon("calendar"), d.text) : null,
-        inArchive ? h("span", { class: "trow-col trow-when", title: "Поставлена " + fmtStamp(t.createdAt) + (t.startedAt ? "\nНачата " + fmtStamp(t.startedAt) : "") + "\nСделана " + fmtStamp(t.doneAt) }, "сделана " + fmtDay(new Date(t.doneAt)))
-          : h("span", { class: "trow-col" }, h("i", { "aria-hidden": "true" }), colName(t.status))));
+        inArchive ? h("span", { class: "trow-col trow-when", title: "Поставлена " + fmtStamp(t.createdAt) + (t.startedAt ? "\nНачата " + fmtStamp(t.startedAt) : "") + "\nСделана " + fmtStamp(t.doneAt) }, taskStatusDot(t.status), "сделана " + fmtDay(new Date(t.doneAt)))
+          : h("span", { class: "trow-col" }, taskStatusDot(t.status), colName(t.status))));
     return el;
   }
   function renderTaskList(shown) {
@@ -5549,7 +5941,7 @@
     });
 
     var status = h("select", { class: "tp-select", "aria-label": "Столбец", onchange: function () { savePanel(t.id, { status: this.value }); } },
-      taskCols().map(function (c) { return h("option", { value: c.id, selected: c.id === t.status }, c.name); }));
+      taskCols().map(function (c) { return h("option", { value: c.id, class: colClass(c.id), selected: c.id === t.status }, c.name); }));
 
     var today = new Date(), dayOf = function (n) { return dayKey(addDays(today, n)); };
     var quick = function (label, due) {
@@ -5559,9 +5951,8 @@
     var time = h("input", { type: "time", class: "tp-date", value: t.time, disabled: !t.due, title: t.due ? "Время — по желанию" : "Сначала выберите день", "aria-label": "Время",
       onchange: function () { savePanel(t.id, { time: this.value }); } });
 
-    var tagIn = h("input", { type: "text", class: "tp-tag-in", placeholder: "+ тег", maxlength: "30", list: "tp-tag-list", "aria-label": "Новый тег" });
-    // A tag is added by Enter, by picking it from the list (that only fills the field, without Enter) or by leaving
-    // the field with something typed in it. The same tag twice (in any letter case) is not added.
+    var tagIn = h("input", { type: "text", class: "tp-tag-in", placeholder: "+ тег", maxlength: "30", autocomplete: "off", "aria-label": "Новый тег" });
+    // A tag is added by Enter, by picking a suggestion or by leaving the field with something typed in it.
     var addTag = function () {
       if (tagIn.dataset.saving === "1") return;
       var v = tagIn.value.trim();
@@ -5571,14 +5962,13 @@
       tagIn.dataset.saving = "1";
       savePanel(t.id, { tags: t.tags.concat([v]) }).then(function () { tagIn.dataset.saving = "0"; });
     };
-    tagIn.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); addTag(); } });
-    tagIn.addEventListener("input", function (e) {
-      // Picked from the list: the browser puts the whole word in at once and says it is not typing.
-      if (!e.inputType || e.inputType === "insertReplacementText") addTag();
-    });
-    tagIn.addEventListener("change", addTag);
     var known = TASK_TAGS.slice();
     state.tasks.forEach(function (x) { x.tags.forEach(function (g) { if (known.indexOf(g) === -1) known.push(g); }); });
+    var tagSuggestions = taskTagSuggestions(tagIn, known.filter(function (g) { return t.tags.indexOf(g) === -1; }), addTag);
+    tagIn.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (tagSuggestions.matches(":popover-open")) tagSuggestions.hidePopover(); addTag(); }
+    });
+    tagIn.addEventListener("change", addTag);
 
     var subs = t.subtasks || [], linked = taskChildren(t), allSubs = taskSubtasks(t), subsDone = allSubs.filter(function (s) { return s.done; }).length;
     var subIn = h("input", { type: "text", class: "tp-sub-in", placeholder: "+ Подзадача (Enter — добавить)", maxlength: "300", "aria-label": "Новая подзадача" });
@@ -5616,12 +6006,12 @@
         t.parentId ? h("button", { type: "button", class: "btn-mini", onclick: function () { savePanel(t.id, { parentId: "" }); } }, "Сделать отдельной задачей") : null,
         h("div", { class: "tp-title-row" }, taskCheck(t, true), title),
         h("div", { class: "tp-field" }, h("span", { class: "tp-label", text: "Подгруппа" }), groupSelect),
-        h("div", { class: "tp-field" }, h("span", { class: "tp-label", text: "Столбец" }), status),
+        h("div", { class: "tp-field" }, h("span", { class: "tp-label", text: "Столбец" }), h("div", { class: "tp-status" }, taskStatusDot(t.status), status)),
         h("div", { class: "tp-field" }, h("span", { class: "tp-label", text: "Срок" }),
           h("div", { class: "tp-opts" }, quick("Сегодня", dayOf(0)), quick("Завтра", dayOf(1)), quick("Без срока", ""), date, time)),
         h("div", { class: "tp-field" }, h("span", { class: "tp-label", text: "Важность" }),
           h("div", { class: "tp-opts" }, PRIORITIES.map(function (name, i) {
-            return h("button", { type: "button", class: "tp-opt p" + i + (t.priority === i ? " on" : ""), "aria-pressed": t.priority === i ? "true" : "false",
+            return h("button", { type: "button", class: "tp-opt task-priority p" + i + (t.priority === i ? " on" : ""), "aria-pressed": t.priority === i ? "true" : "false",
               onclick: function () { savePanel(t.id, { priority: i }); } }, name);
           }))),
         h("div", { class: "tp-field" }, h("span", { class: "tp-label", text: "Теги" }),
@@ -5629,12 +6019,12 @@
             return h("span", { class: "tp-tag " + tagClass(g) }, g,
               h("button", { type: "button", html: ICONS.x, title: "Убрать тег", "aria-label": "Убрать тег «" + g + "»",
                 onclick: function () { savePanel(t.id, { tags: t.tags.filter(function (x, j) { return j !== i; }) }); } }));
-          }), tagIn, h("datalist", { id: "tp-tag-list" }, known.filter(function (g) { return t.tags.indexOf(g) === -1; }).map(function (g) { return h("option", { value: g }); })))),
+          }), tagIn, tagSuggestions)),
         h("div", { class: "tp-block" },
           h("div", { class: "tp-block-h" }, "Подзадачи", allSubs.length ? h("span", { class: "tmark" }, taskBar(subsDone, allSubs.length), subsDone + " из " + allSubs.length) : null),
           h("div", { class: "tp-subs" }, linked.map(function (child) {
             return h("div", { class: "tp-sub", "data-task-id": child.id,
-              oncontextmenu: function (e) { e.preventDefault(); e.stopPropagation(); openTaskCtx(child, e.clientX, e.clientY); } }, taskCheck(child),
+              oncontextmenu: function (e) { e.preventDefault(); e.stopPropagation(); openTaskCtx(child, e.clientX, e.clientY, false, e.button === 2); } }, taskCheck(child),
               h("button", { type: "button", class: "task-child-open", onclick: function () { openTask(child.id); },
                 onkeydown: function (e) { taskContextKeys(e, child, e.currentTarget); } }, taskNumberMark(child), child.title),
               h("button", { type: "button", class: "tp-sub-del", title: "Сделать отдельной задачей", "aria-label": "Сделать отдельной задачей: " + child.title,
@@ -6396,11 +6786,15 @@
   // Tab) shows when to pick this model, so nobody has to open the guide for it.
   function trModelPick(m) {
     var btn = h("button", { type: "button", class: "tr-mbtn", "aria-haspopup": "true", "aria-expanded": String(!!tr.modelMenu),
-      onclick: function () { tr.modelMenu = !tr.modelMenu; render(); if (tr.modelMenu) trFocusModel(); } },
+      onclick: function (e) {
+        tr.modelMenu = !tr.modelMenu; tr.modelMenuPointer = tr.modelMenu && e.detail > 0;
+        render(); tr.modelMenuPointer = false;
+        if (tr.modelMenu) trFocusModel();
+      } },
       h("span", { class: "nm", text: m.name }), h("span", { class: "tr-soft", text: m.note }), h("span", { class: "chev", html: ICONS.chevron, "aria-hidden": "true" }));
     var wrap = h("div", { class: "tr-mpick" }, btn);
     if (tr.modelMenu) {
-      wrap.append(h("div", { class: "model-menu tr-mmenu", role: "menu", "aria-label": "Модель" }, TR_MODELS.map(function (x) {
+      wrap.append(h("div", { class: "model-menu tr-mmenu", role: "menu", "aria-label": "Модель", "data-pointer-open": tr.modelMenuPointer }, TR_MODELS.map(function (x) {
         var item = modelOption({ name: x.name, text: x.note + " · " + trCost(x, tr.file) }, x.id === m.id, function () {
           tr.model = x.id; tr.modelMenu = false;
           try { localStorage.setItem("trModel2", tr.model); } catch (e) {}

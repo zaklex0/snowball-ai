@@ -39,7 +39,7 @@ const { connect, freePort } = require('./guide-shots/cdp');
     const hasGroup = (status, id) => page.ev(`!!document.querySelector(${JSON.stringify(groupSelector(status, id))})`);
     const loadTask = async id => (await page.ev('vsApi.load()')).tasks.find(t => t.id === id);
     const drag = async status => {
-      await page.ev(`(()=>{const source=document.querySelector('.task[data-id="${a.id}"]'),target=document.querySelector('.tc-${status}'),dt=new DataTransfer();source.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));return true})()`);
+      await page.ev(`(()=>{const source=document.querySelector('.task[data-id="${a.id}"]'),target=document.querySelector('#board > .tcol[data-status="${status}"]'),dt=new DataTransfer();source.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));return true})()`);
       await page.until(`!!document.querySelector('.tc-${status} .task[data-id="${a.id}"]')`);
     };
     await page.until('document.readyState==="complete"');
