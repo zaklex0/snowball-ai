@@ -8,6 +8,7 @@ module.exports = async function ({ main, page, shot }) {
   await until('!!window.vsApi');
   await ev("vsApi.setTheme('light')");
   await ev("vsApi.saveProfile({name:'Гость'})");
+  await ev("vsApi.taskGroupAdd('Мини-курс')");
   await ev("vsApi.assistantCheckKey('openai','sk-guide-0000000000')");
   const t = new Date(), p2 = v => String(v).padStart(2, '0');
   const today = `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())}`;
@@ -44,9 +45,12 @@ module.exports = async function ({ main, page, shot }) {
   // Step 3: next steps and the call that was agreed on.
   await ev(`(() => { let e = document.querySelector('#cal-recap'); while (e && e.scrollHeight <= e.clientHeight + 2) e = e.parentElement; if (e) e.scrollTop = e.scrollHeight; return 1; })()`);
   await sleep(300);
-  await shot('03-steps', { mine: '#cal-recap .rc-step:not(.other)', other: '#cal-recap .rc-step.other', add: '#cal-recap .rc-act .btn-primary', meet: '#cal-recap .rc-meet button' });
+  await shot('03-steps', { mine: '#cal-recap .rc-step:not(.other)', other: '#cal-recap .rc-step.other', group: '#cal-recap .rc-group', add: '#cal-recap .rc-act .btn-primary', meet: '#cal-recap .rc-meet button' });
+  const groupId = await ev(`(async () => (await vsApi.load()).taskGroups.find(g => g.name === 'Мини-курс').id)()`);
+  await ev(`(() => { const s = document.querySelector('#cal-recap .rc-group select'); s.value = ${JSON.stringify(groupId)}; s.dispatchEvent(new Event('change')); return true; })()`);
   await clickText('#cal-recap button', 'Добавить на доску');
   await sleep(900);
+  if (!(await ev(`(async () => (await vsApi.load()).tasks.some(t => t.groupId === ${JSON.stringify(groupId)}))()`))) throw new Error('Шаги не попали в выбранную подгруппу');
   await closeDialogs();
   await click('[data-page="tasks"]');
   await until('document.querySelectorAll(".task").length >= 2');

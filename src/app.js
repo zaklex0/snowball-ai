@@ -2859,7 +2859,7 @@
      go to the board «Задачи», meetings agreed on that can go to the calendar, and the loaded text with search.
      The summary is made in main.js (recap-make); the button beside the calendar assistant loads one for any event or a new one. */
   var calTabs = $("cal-tabs"), calRecap = $("cal-recap"), calTabTr = $("cal-tab-tr");
-  var recapUi = { tab: "ev", picked: {}, q: "", text: {}, draft: {}, fname: {}, confirmRemove: false, busy: false };
+  var recapUi = { tab: "ev", picked: {}, groups: {}, q: "", text: {}, draft: {}, fname: {}, confirmRemove: false, busy: false };
   var pendingRecaps = new Map();
   function savePendingRecap(recovery) {
     if (recovery.saving) return;
@@ -2973,6 +2973,11 @@
     r.steps.forEach(function (s) { if (!(s.id in recapUi.picked)) recapUi.picked[s.id] = !!s.mine && !stepAdded(s); });
     var pickedN = r.steps.filter(function (s) { return recapUi.picked[s.id] && !stepAdded(s); }).length;
     var allAdded = r.steps.length && r.steps.every(stepAdded);
+    var groupId = recapUi.groups[e.id] || "";
+    if (groupId && !state.taskGroups.some(function (g) { return g.id === groupId; })) groupId = recapUi.groups[e.id] = "";
+    var groupSelect = h("select", { "aria-label": "Подгруппа для выбранных задач", onchange: function () { recapUi.groups[e.id] = this.value; } },
+      h("option", { value: "" }, "Без подгруппы"), state.taskGroups.map(function (g) { return h("option", { value: g.id }, g.name); }));
+    groupSelect.value = groupId;
     var src = h("div", { class: "rc-src" }, h("span", { class: "pill", text: r.source || "Вставленный текст" }),
       r.cost > 0 ? h("span", { text: "разобрано за " + fmtCost(r.cost) }) : null);
     var kids = [src,
@@ -2995,6 +3000,7 @@
           h("span", { class: "t" }, s.t, h("span", { class: "who", text: [s.who || "", s.due ? "до " + longDay(s.due) : "", done ? "уже на доске" : ""].filter(Boolean).join(" · ") })));
       })) : h("p", { class: "rc-empty", text: "Следующих шагов не названо." }),
       r.steps.length ? h("div", { class: "rc-act" },
+        !allAdded ? h("label", { class: "rc-group" }, "Подгруппа", groupSelect) : null,
         allAdded ? h("span", { class: "rc-ok", text: "✓ Все шаги на доске «Задачи»" }) :
           h("button", { type: "button", class: "btn btn-primary btn-sm", disabled: !pickedN, onclick: function () { recapAddTasks(e); } }, pickedN ? "Добавить на доску: " + pickedN : "Отметьте шаги галочкой"),
         h("span", { class: "rc-empty", text: r.steps.some(function (s) { return !s.mine && !stepAdded(s); }) ? "На доску идут только ваши шаги, шаги других людей показаны для справки. Задачи сами не появляются." : "Задачи сами не появляются." })) : null));
@@ -3080,6 +3086,8 @@
   }
   function recapAddTasks(e) {
     var list = e.recap.steps.filter(function (s) { return recapUi.picked[s.id] && !stepAdded(s); }), made = [], i = 0;
+    var groupId = recapUi.groups[e.id] || "";
+    if (groupId && !state.taskGroups.some(function (g) { return g.id === groupId; })) { toast("Подгруппа больше не существует. Выберите другую.", true); refreshRecap(); return; }
     function done() {
       if (!made.length) return;
       recapSave(e.id, function (rc) { rc.steps.forEach(function (s) { var m = made.find(function (x) { return x.step === s.id; }); if (m) s.added = m.task; }); }).then(function () {
@@ -3094,7 +3102,7 @@
     (function next() {
       if (i >= list.length) { done(); return; }
       var s = list[i++];
-      call(api.taskSave({ title: s.t, due: s.due || "", tags: ["Созвон"],
+      call(api.taskSave({ title: s.t, due: s.due || "", groupId: groupId, tags: ["Созвон"],
         note: "Из созвона «" + evName(e) + "», " + longDay(e.date) + (s.who ? ". Исполнитель: " + s.who : "") })).then(function (r) {
         if (r) made.push({ step: s.id, task: r.taskId });
         next();

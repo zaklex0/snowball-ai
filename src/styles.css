@@ -2334,6 +2334,8 @@ h1 .brand { color: var(--accent-strong); }
 .rc-step.other .link-btn { white-space: nowrap; font-size: 13px; }
 .rc-ok { color: var(--accent-strong); font-size: 13px; white-space: nowrap; }
 .rc-act { display: flex; align-items: center; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+.rc-group { display: flex; align-items: center; gap: 8px; color: var(--ink-soft); font-size: 13px; }
+.rc-group select { max-width: 220px; }
 .rc-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
 .rc-search { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .rc-search input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--ink); font: inherit; font-size: 15px; }
