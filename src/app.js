@@ -2588,7 +2588,9 @@
       var block = eventBlock(item.event);
       block.classList.add("cal-timeline-event");
       block.style.top = ((item.start - firstHour * 60) / 60 * 46) + "px";
-      block.style.height = Math.max(24, (item.end - item.start) / 60 * 46) + "px";
+      var height = Math.max(24, (item.end - item.start) / 60 * 46);
+      block.style.height = height + "px";
+      block.classList.toggle("short", height < 46);
       block.style.left = "calc(46px + (100% - 50px) * " + (item.lane / lanes.length) + ")";
       block.style.width = "calc((100% - 50px) * " + (1 / lanes.length) + " - 2px)";
       block.title = timeRange(item.event) + " " + evName(item.event) + (item.event.note ? " — " + item.event.note : "");

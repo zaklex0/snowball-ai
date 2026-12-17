@@ -1339,6 +1339,12 @@ h1 .brand { color: var(--accent-strong); }
 .cal-ev .bell { font-size: 11.5px; color: var(--ink-soft); }
 .cal-hour .slot > .cal-ev { position: relative; z-index: 1; }
 .cal-timeline > .cal-timeline-event { position: absolute; z-index: 1; overflow: hidden; align-content: start; box-sizing: border-box; }
+.cal-timeline > .cal-timeline-event.short { align-content: center; padding-block: 0; }
+.cal-timeline-event.short .row1 { align-items: center; min-width: 0; line-height: 16px; }
+.cal-timeline-event.short .flag { flex: none; margin-right: 0; }
+.cal-timeline-event.short .tm, .cal-timeline-event.short .kind { white-space: nowrap; }
+.cal-timeline-event.short .ttl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-timeline-event.short .note, .cal-timeline-event.short .bell { display: none; }
 .cal-now { position: absolute; left: 46px; right: 0; height: 0; border-top: 2px solid var(--danger); pointer-events: none; z-index: 0; }
 .cal-now::before { content: ""; position: absolute; left: -5px; top: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); }
 /* The event going on right now: a soft ring in its own color breathes around it */
