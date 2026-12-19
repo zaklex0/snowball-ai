@@ -28,6 +28,13 @@ module.exports = async function ({ main, page, shot }) {
   if (!await ev("document.getElementById('chat').scrollHeight > document.getElementById('chat').clientHeight && document.getElementById('scroller').scrollHeight <= document.getElementById('scroller').clientHeight + 1")) throw Error('Only the dialogue should scroll');
   await sleep(300);
   await shot('01-new-chat', { new: '#chat-new' });
+  await until("!!document.querySelector('.ch-rename')");
+  await ev("document.querySelector('.ch-rename').focus()");
+  await shot('02-rename', { rename: '.ch-rename' });
+  await ev("document.querySelector('.ch-rename').click()");
+  await ev("(() => { const input = document.querySelector('.ch-rename-input'); input.value = 'Пример нового названия'; input.form.requestSubmit(); })()");
+  await until("document.querySelector('.ch-name')?.textContent === 'Пример нового названия'");
+  await until("document.title.includes('Пример нового названия')");
   for (const theme of ['dark', 'macos']) {
     await ev(`vsApi.setTheme(${JSON.stringify(theme)})`);
     await sleep(150);

@@ -1077,21 +1077,25 @@ h1 .brand { color: var(--accent-strong); }
 .ch-list { display: grid; gap: 2px; min-height: 0; overflow-y: auto; align-content: start; }
 .ch-item { position: relative; display: flex; }
 .ch-open {
-  flex: 1; min-width: 0; display: grid; gap: 1px; padding: 8px 32px 8px 10px; border: 0; border-radius: 11px;
+  flex: 1; min-width: 0; display: grid; gap: 1px; padding: 8px 58px 8px 10px; border: 0; border-radius: 11px;
   background: none; text-align: left; color: var(--ink); transition: background-color .15s;
 }
 .ch-open:hover { background: color-mix(in srgb, var(--surface) 70%, transparent); }
 .ch-open[aria-current="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
 .ch-name { font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-when { font-size: 12px; color: var(--ink-soft); }
-.ch-del {
+.ch-del, .ch-rename {
   position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; padding: 0;
   display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--ink-soft); opacity: 0;
   transition: opacity .15s, background-color .15s, color .15s;
 }
-.ch-item:hover .ch-del, .ch-del:focus-visible { opacity: 1; }
+.ch-rename { right: 32px; }
+.ch-item:hover .ch-del, .ch-item:hover .ch-rename, .ch-del:focus-visible, .ch-rename:focus-visible { opacity: 1; }
 .ch-del:hover { background: var(--surface-2); color: var(--danger); }
-.ch-del svg { width: 12px; height: 12px; }
+.ch-rename:hover { background: var(--surface-2); color: var(--ink); }
+.ch-del svg, .ch-rename svg { width: 12px; height: 12px; }
+.ch-edit { flex-wrap: wrap; gap: 4px 12px; padding: 8px 10px; background: var(--surface); border-radius: 11px; }
+.ch-rename-input { width: 100%; min-width: 0; }
 .ch-item.confirm { flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 10px; border-radius: 11px; background: var(--surface); font-size: 13px; }
 .ch-empty { margin: 0; padding: 4px 10px; font-size: 13px; color: var(--ink-soft); }
 .ch-toggle { display: none; }

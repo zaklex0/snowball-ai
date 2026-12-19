@@ -3883,7 +3883,36 @@
       toast("Разговор удалён");
     }, function () { toast("Не получилось удалить разговор."); });
   }
+  function renameChat(c, title) {
+    title = title.trim();
+    if (!title) { toast("Введите название разговора."); return; }
+    hist.editId = null;
+    var se = sessions.find(function (s) { return !s.quick && s.id === c.id; });
+    if (se) {
+      se.title = title;
+      persist(se);
+      renderHistory(); renderTabs();
+      return;
+    }
+    api.chatGet(c.id).then(function (r) {
+      if (!r || !r.ok) { toast((r && r.error) || "Не получилось переименовать разговор.", true); renderHistory(); return; }
+      var opened = sessions.find(function (s) { return !s.quick && s.id === c.id; });
+      if (opened) { opened.title = title; persist(opened); renderTabs(); return; }
+      var saving = pendingChatSaves.get(c.id) || { version: r.chat.updatedAt, inflight: false, conflict: false };
+      saving.snapshot = Object.assign({}, saving.snapshot || r.chat, { title: title });
+      pendingChatSaves.set(c.id, saving);
+      saveConversation(saving);
+    }, function () { toast("Не получилось переименовать разговор.", true); });
+    renderHistory();
+  }
   function historyItem(c) {
+    if (hist.editId === c.id) {
+      var input = h("input", { class: "ch-rename-input", value: c.title, maxlength: "120", "aria-label": "Название разговора" });
+      return h("form", { class: "ch-item ch-edit", onsubmit: function (e) { e.preventDefault(); renameChat(c, input.value); },
+        onkeydown: function (e) { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); hist.editId = null; renderHistory(); } } },
+        input, h("button", { type: "submit", class: "link-btn" }, "Сохранить"),
+        h("button", { type: "button", class: "link-btn", onclick: function () { hist.editId = null; renderHistory(); } }, "Отмена"));
+    }
     if (hist.confirmId === c.id) {
       return h("div", { class: "ch-item confirm" },
         h("span", { text: "Удалить разговор?" }),
@@ -3893,10 +3922,13 @@
     return h("div", { class: "ch-item" },
       h("button", { type: "button", class: "ch-open", "aria-current": c.id === chat.id ? "true" : null, title: c.title, onclick: function () { openChat(c.id); } },
         h("span", { class: "ch-name", text: c.title }), h("span", { class: "ch-when", text: fmtWhen(c.updatedAt) })),
+      h("button", { type: "button", class: "ch-rename", "aria-label": "Переименовать разговор «" + c.title + "»", title: "Переименовать разговор", html: ICONS.pencil,
+        onclick: function () { hist.editId = c.id; renderHistory(); var field = els.chatList.querySelector(".ch-rename-input"); if (field) { field.focus(); field.select(); } } }),
       h("button", { type: "button", class: "ch-del", "aria-label": "Удалить разговор «" + c.title + "»", title: "Удалить разговор", html: ICONS.x,
         onclick: function () { hist.confirmId = c.id; renderHistory(); } }));
   }
   function renderHistory() {
+    if (hist.editId && els.chatList.querySelector(".ch-rename-input")) return;
     var kids = hist.list.map(historyItem);
     if (!kids.length) kids = [h("p", { class: "ch-empty", text: "Здесь появятся ваши разговоры с ассистентом." })];
     els.chatList.replaceChildren.apply(els.chatList, kids);
