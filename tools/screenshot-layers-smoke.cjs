@@ -156,24 +156,17 @@ process.on('exit', () => { try { child?.kill(); } catch {} });
   assert.equal((await get()).ops[0].number, 6);
   await click('[data-layer-eye="6"]'); await flush();
   assert.equal((await get()).ops[0].hidden, true);
-  // Actual UI layouts, including light/dark macOS and a small separate editor.
-  for (const [theme, look] of [['light'], ['dark'], ['macos', 'light'], ['macos', 'dark']]) {
-    if (look) {
-      await click('#menu button[data-look="' + look + '"]');
-      await page.until(`document.documentElement.dataset.theme==='macos' && matchMedia('(prefers-color-scheme: dark)').matches===${look === 'dark'}`);
-    } else {
-      await click('#menu button[data-theme="' + theme + '"]');
-      await page.until(`!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches===${theme === 'dark'}`);
-    }
-    await page.ev("document.documentElement.classList.remove('glass')");
-    await page.sleep(150);
+  // Actual UI layouts in both themes and a small separate editor.
+  for (const theme of ['blue', 'dark']) {
+    await page.ev(`document.querySelector('button[data-theme="${theme}"]').click(); true`);
+    await page.until(`document.documentElement.dataset.theme === '${theme}'`);
     assert.equal(await page.ev("(()=>{const p=document.querySelector('.shot-layers').getBoundingClientRect(), c=document.querySelector('.shot-stage canvas').getBoundingClientRect();return p.width>150 && p.right<=innerWidth && c.width>100 && c.height>50})()"), true);
     const image = await page.send('Page.captureScreenshot', { format: 'png' });
-    const out = path.join(process.env.SNOWBALL_TEST_OUTPUT || path.join(root, 'mockups'), 'screenshot-layers-implemented-' + theme + (look ? '-' + look : '') + '.png');
+    const out = path.join(process.env.SNOWBALL_TEST_OUTPUT || path.join(root, 'mockups'), 'screenshot-layers-implemented-' + theme + '.png');
     fs.writeFileSync(out, Buffer.from(image.result.data, 'base64'));
   }
-  await click('#menu button[data-theme="light"]');
-  await page.until("!document.documentElement.dataset.theme && !matchMedia('(prefers-color-scheme: dark)').matches");
+  await click('#menu button[data-theme="blue"]');
+  await page.until("document.documentElement.dataset.theme==='blue' && !matchMedia('(prefers-color-scheme: dark)').matches");
   await click('[data-pop=help]');
   await click('.capture-app [data-guide=screenshots]');
   await page.until("!!document.querySelector('.guide-dlg[open]')");

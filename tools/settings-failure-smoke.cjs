@@ -13,7 +13,7 @@ const { connect, freePort } = require('./guide-shots/cdp');
   await fs.mkdir(profile); await fs.mkdir(data); await fs.mkdir(nextData);
   await fs.writeFile(path.join(data, 'profile.json'), JSON.stringify({ name: 'Тест', welcomed: true }));
   await fs.writeFile(path.join(profile, 'settings.json'), '{broken');
-  await fs.writeFile(path.join(profile, 'settings.backup.json'), JSON.stringify({ dataDir: data, theme: 'dark' }));
+  await fs.writeFile(path.join(profile, 'settings.backup.json'), JSON.stringify({ dataDir: data, theme: 'macos', macLook: 'dark', macAccent: 'green' }));
   let child;
   const launch = (inspect, debug) => spawn(require('electron'), ['.', '--inspect=' + inspect, '--remote-debugging-port=' + debug, '--user-data-dir=' + profile],
     { cwd: root, stdio: 'ignore', windowsHide: true });
@@ -36,10 +36,14 @@ const { connect, freePort } = require('./guide-shots/cdp');
     assert.equal(await fs.readFile(path.join(profile, broken), 'utf8'), '{broken');
     await page.sleep(700); // let startup settings settle before the simulated disk failure
     const before = JSON.parse(await fs.readFile(path.join(profile, 'settings.json'), 'utf8'));
+    assert.equal(before.theme, 'dark');
+    assert.equal('macLook' in before || 'macAccent' in before, false);
+    assert.deepEqual(await page.ev('Array.from(document.querySelectorAll("#menu button[data-theme]"), b => b.dataset.theme)'), ['blue', 'dark']);
+    assert.equal((await page.ev("vsApi.setTheme('macos')")).ok, false);
     await main.ev(`(() => {const fs=process.mainModule.require('fs');global.snowSettingsRename=fs.renameSync;
       fs.renameSync=(from,to)=>{if(to===${JSON.stringify(path.join(profile, 'settings.json'))}){const e=new Error('disk full');e.code='ENOSPC';throw e}return global.snowSettingsRename(from,to)};
       return true;})()`);
-    assert.equal((await page.ev(`vsApi.setTheme('light')`)).ok, true);
+    assert.equal((await page.ev(`vsApi.setTheme('blue')`)).ok, true);
     await page.until(`document.querySelector('#settings-persist-warning').textContent.includes('Не удалось сохранить настройки')`);
     assert.equal(JSON.parse(await fs.readFile(path.join(profile, 'settings.json'), 'utf8')).theme, before.theme);
     await main.ev(`process.mainModule.require('electron').dialog.showOpenDialog=async()=>({canceled:false,filePaths:[${JSON.stringify(nextData)}]}); true`);

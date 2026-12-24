@@ -35,7 +35,7 @@ module.exports = async function ({ main, page, shot }) {
   await ev("(() => { const input = document.querySelector('.ch-rename-input'); input.value = 'Пример нового названия'; input.form.requestSubmit(); })()");
   await until("document.querySelector('.ch-name')?.textContent === 'Пример нового названия'");
   await until("document.title.includes('Пример нового названия')");
-  for (const theme of ['dark', 'macos']) {
+  for (const theme of ['blue', 'dark']) {
     await ev(`vsApi.setTheme(${JSON.stringify(theme)})`);
     await sleep(150);
     if (!await ev("document.getElementById('chat-new').getBoundingClientRect().height > 0 && document.getElementById('chat').scrollHeight > document.getElementById('chat').clientHeight")) throw Error('Chat layout failed in ' + theme);

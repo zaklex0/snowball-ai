@@ -1089,7 +1089,7 @@
     home: { name: "Главная", icon: "home" },
     prompts: { name: "Промты", icon: "prompts" },
     calendar: { name: "Календарь", icon: "calendar" },
-    tasks: { name: "Задачи", icon: "tasks", beta: true },
+    tasks: { name: "Задачи", icon: "tasks" },
     assistant: { name: "LLM", icon: "chat", many: true },
     transcribe: { name: "Транскрибация", icon: "wave" },
     screenshots: { name: "Снимки", icon: "window" },
@@ -1255,9 +1255,9 @@
     }
     if (at === -1) { tabs.list.push(makeTab(kind, opts.session)); at = tabs.list.length - 1; }
     if (opts.background) { renderTabs(); saveTabs(); return; }
-    activateTab(at);
+    activateTab(at, opts.fromPointer);
   }
-  function activateTab(i) {
+  function activateTab(i, fromPointer) {
     var t = tabs.list[i];
     if (!t) return;
     if (taskCtx) closeTaskCtx();
@@ -1280,6 +1280,9 @@
     if (t.session && previous !== t) showSession(t.session);
     render();
     saveTabs();
+    if (previous && previous !== t && fromPointer && TAB_MOTION.matches) {
+      els.views[t.kind].animate([{ opacity: .63 }, { opacity: 1 }], { duration: 155, easing: "cubic-bezier(.23,1,.32,1)" });
+    }
     if (previous !== t) els.scroller.scrollTop = t.scrollTop || 0;
     if (t.session) {
       growInput();
@@ -1387,7 +1390,7 @@
   function makeTabElement(t) {
     function index() { return tabs.list.indexOf(t); }
     return h("div", { class: "tab", role: "tab", draggable: "true",
-      onclick: function () { activateTab(index()); },
+      onclick: function (e) { activateTab(index(), e.detail > 0); },
       onauxclick: function (e) { if (e.button === 1) { e.preventDefault(); closeTab(index()); } },
       oncontextmenu: function (e) { e.preventDefault(); openTabCtx(index(), e.clientX, e.clientY, e.button === 2); },
       ondragstart: function (e) {
@@ -1566,10 +1569,10 @@
     if (!open) return;
     els.tabMenu.replaceChildren.apply(els.tabMenu, [h("p", { class: "menu-label", text: "Новая вкладка" })].concat(TAB_ORDER.map(function (k) {
       var isOpen = !TABS[k].many && tabs.list.some(function (t) { return t.kind === k; });
-      return h("button", { type: "button", role: "menuitem", onclick: function () { setTabMenu(false); openTab(k, { fresh: true }); } },
+      return h("button", { type: "button", role: "menuitem", onclick: function (e) { setTabMenu(false); openTab(k, { fresh: true, fromPointer: e.detail > 0 }); } },
         h("span", { class: "ico", html: ICONS[TABS[k].icon], "aria-hidden": "true" }),
         h("span", { text: k === "assistant" ? "LLM — новый разговор" : TABS[k].name }),
-        isOpen ? h("small", { text: "уже открыта" }) : TABS[k].beta ? h("small", null, h("span", { class: "alpha", text: "Бета" })) : null);
+        isOpen ? h("small", { text: "уже открыта" }) : null);
     })));
     var r = els.tabPlus.getBoundingClientRect();
     els.tabMenu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 300)) + "px";
@@ -1595,11 +1598,11 @@
 
   /* ---------- pages and sidebar ---------- */
   // Every way to a section (sidebar, Ctrl + N, a notification, a card's "Открыть") goes through its tab.
-  function setPage(page) {
+  function setPage(page, fromPointer) {
     setMenu(false);
     var cur = activeTab();
     if (cur && cur.kind === page) return;
-    openTab(page);
+    openTab(page, { fromPointer: fromPointer });
   }
   function renderChrome() {
     renderCaptureKey();
@@ -1911,7 +1914,7 @@
     var t = e.target && e.target.dataset && e.target.dataset.tip;
     if (t) els.heatTip.textContent = t;
   });
-  els.navItems.forEach(function (b) { b.addEventListener("click", function () { setPage(b.dataset.page); }); });
+  els.navItems.forEach(function (b) { b.addEventListener("click", function (e) { setPage(b.dataset.page, e.detail > 0); }); });
 
   /* ---------- profile window ---------- */
   // avatar: undefined = keep the saved one, null = remove it, string = a new picture (data URL).
@@ -2076,7 +2079,7 @@
   // The mouse travels from "Тема" to its list across other items and a small gap, so a list closes or switches
   // only after a short pause: on the way it stays open. A hidden bridge in styles.css covers the gap.
   function subLater(fn, ms) { clearTimeout(subTimer); subTimer = setTimeout(fn, ms); }
-  // The deepest open list (the third one when "macOS ›" is open).
+  // The deepest open list.
   function openSubWrap() { var all = els.menu.querySelectorAll(".sub-wrap.open"); return all.length ? all[all.length - 1] : null; }
   els.menu.querySelectorAll(".sub-wrap").forEach(function (w) {
     var button = w.querySelector(".has-sub"), name = button.dataset.sub;
@@ -2127,36 +2130,21 @@
     else if (e.key === "ArrowRight" && document.activeElement.classList.contains("has-sub")) { e.preventDefault(); openSub(document.activeElement.dataset.sub, true); }
     else if (e.key === "ArrowLeft" && sub) { e.preventDefault(); backFromSub(sub.closest(".sub-wrap")); }
   });
-  var THEME_NAMES = { system: "Как в Windows", light: "Светлая", dark: "Тёмная", white: "Белая", black: "Чёрная", macos: "macOS", "codex-absolutely": "Codex · Absolutely", "codex-everforest": "Codex · Everforest" };
-  // info: theme, and for "macos" its accent colour (macAccent), light/dark (macLook) and whether the window is glass.
+  var THEME_NAMES = { blue: "Синяя", dark: "Тёмная" };
   function markTheme(info) {
-    var t = (info && info.theme) || "system", root = document.documentElement;
+    var t = info && info.theme === "dark" ? "dark" : "blue";
     els.menu.querySelectorAll("button[data-theme]").forEach(function (b) {
       b.setAttribute("aria-checked", String(b.dataset.theme === t));
     });
-    els.menu.querySelectorAll("button[data-accent]").forEach(function (b) {
-      b.setAttribute("aria-checked", String(t === "macos" && b.dataset.accent === info.macAccent));
-    });
-    els.menu.querySelectorAll("button[data-look]").forEach(function (b) {
-      b.setAttribute("aria-checked", String(b.dataset.look === ((info && info.macLook) || "system")));
-    });
-    els.themeValue.textContent = THEME_NAMES[t] || "";
-    // "Белая" and "Чёрная" are colour sets on top of the light and dark ones (styles.css, :root[data-theme]);
-    // "macOS" changes surfaces, shapes and the accent (theme-macos.css); with glass the desktop shows through the window.
-    if (t === "white" || t === "black" || t === "macos" || t.indexOf("codex-") === 0) root.dataset.theme = t;
-    else delete root.dataset.theme;
-    if (t === "macos") root.dataset.accent = info.macAccent || "peach";
-    else delete root.dataset.accent;
-    root.classList.toggle("glass", !!(info && info.glass));
+    els.themeValue.textContent = THEME_NAMES[t];
+    document.documentElement.dataset.theme = t;
     if (!els.menu.hidden) layoutProfileMenu();
   }
   // Theme items keep the menu open, so the change can be seen right away.
   els.menu.addEventListener("click", function (e) {
-    var b = e.target.closest("button[data-theme], button[data-accent], button[data-look]");
+    var b = e.target.closest("button[data-theme]");
     if (!b) return;
-    var req = b.dataset.theme ? api.setTheme(b.dataset.theme)
-      : api.setMacStyle(b.dataset.accent ? { accent: b.dataset.accent } : { look: b.dataset.look });
-    call(req).then(function (r) { if (r) markTheme(r.info); });
+    call(api.setTheme(b.dataset.theme)).then(function (r) { if (r) markTheme(r.info); });
   });
   els.menu.addEventListener("click", function (e) {
     var b = e.target.closest("button[data-action]");
@@ -4584,7 +4572,7 @@
     if (chime.ctx) { try { chime.ctx.close(); } catch (e) {} chime.ctx = null; }
   }
 
-  /* ---------- tasks board (beta) ---------- */
+  /* ---------- tasks board ---------- */
   // Three columns: «Предстоит», «В процессе», «Готово». A card shows the title and marks (importance, tags, due day,
   // subtasks, note); the circle on the left ticks it off into «Готово» and back to where it was. A click opens the whole
   // task in the panel on the right (renderTaskPanel). Cards are dragged between columns (or up and down).

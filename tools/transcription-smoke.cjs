@@ -135,11 +135,10 @@ function wave(flat = false, seconds = 40) {
     assert.equal(pieces, beforeRetry, 'no audio should be sent before the explicit retry');
     assert.match(await page.ev(`document.querySelector('.tr-file').textContent`), /может стоить больше/);
     await page.send('Emulation.setDeviceMetricsOverride', { width: 750, height: 700, deviceScaleFactor: 1, mobile: false });
-    await page.ev(`document.documentElement.setAttribute('data-theme','macos'); true`);
-    for (const look of ['light', 'dark']) {
-      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: look }] });
+    for (const theme of ['blue', 'dark']) {
+      await page.ev(`document.documentElement.dataset.theme='${theme}'; true`);
       const box = await page.ev(`(() => { const r=Array.from(document.querySelectorAll('.tr-file button')).find(b=>b.textContent.includes('Попробовать с другим порогом')).getBoundingClientRect(); return { left:r.left, right:r.right }; })()`);
-      assert.ok(box.left >= 0 && box.right <= 750, JSON.stringify({ look, box }));
+      assert.ok(box.left >= 0 && box.right <= 750, JSON.stringify({ theme, box }));
     }
     await page.ev(`Array.from(document.querySelectorAll('.tr-file button')).find(b=>b.textContent.includes('Попробовать с другим порогом')).click(); true`);
     await page.until(`!document.querySelector('.tr-file') && document.querySelectorAll('#tr-list .tr-item').length >= 3`, 60000);

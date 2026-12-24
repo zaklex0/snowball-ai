@@ -67,12 +67,12 @@ const { Store } = require('../storage');
     if (process.argv[2]) {
       await fs.mkdir(process.argv[2], { recursive: true });
       await page.ev('document.querySelector(".tp-close").click(); true');
-      for (const look of ['light', 'dark']) {
-        await page.ev(`document.querySelector('button[data-look="${look}"]').click(); true`);
-        await page.until('document.documentElement.dataset.theme === "macos"');
+      for (const theme of ['blue', 'dark']) {
+        await page.ev(`document.querySelector('button[data-theme="${theme}"]').click(); true`);
+        await page.until(`document.documentElement.dataset.theme === '${theme}'`);
         await page.sleep(400);
         const shot = await page.send('Page.captureScreenshot', { format: 'png' });
-        await fs.writeFile(path.join(process.argv[2], 'task-nesting-' + look + '.png'), Buffer.from(shot.result.data, 'base64'));
+        await fs.writeFile(path.join(process.argv[2], 'task-nesting-' + theme + '.png'), Buffer.from(shot.result.data, 'base64'));
       }
     }
     // A descendant search returns the outer task, without exposing extra cards.

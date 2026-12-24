@@ -24,9 +24,9 @@ const { connect, freePort } = require('./guide-shots/cdp');
     const firstId = (await (await fetch('http://127.0.0.1:' + debugPort + '/json/list')).json()).find((t) => /index\.html/.test(t.url)).id;
     await first.until('!!document.querySelector("#tabs .tab.on")');
     await first.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
-    for (const look of ['light', 'dark']) {
-      await first.ev(`document.querySelector('[data-look="${look}"]').click(); true`);
-      await first.until(`document.documentElement.dataset.theme === 'macos' && matchMedia('(prefers-color-scheme: ${look})').matches`);
+    for (const theme of ['blue', 'dark']) {
+      await first.ev(`document.querySelector('button[data-theme="${theme}"]').click(); true`);
+      await first.until(`document.documentElement.dataset.theme === '${theme}' && matchMedia('(prefers-color-scheme: ${theme === 'dark' ? 'dark' : 'light'})').matches`);
     }
     assert.equal(await first.ev(`(() => {
       const strip = document.querySelector('#tabs');

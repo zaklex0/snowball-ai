@@ -97,25 +97,22 @@ const { Store } = require('../storage');
     await page.until(`(async()=>{const r=await vsApi.load();return r.tasks.find(t=>t.id===${JSON.stringify(task.id)}).archivedAt===0})()`);
     await page.ev('document.querySelector("#tview [data-v=board]").click();true');
     await page.until(`!!document.querySelector('.task[data-id="${task.id}"]')`);
-    // Keyboard access and both new themes, plus the existing macOS light/dark look.
+    // Keyboard access and both themes.
     await page.ev(`const card=document.querySelector('.task[data-id="${task.id}"]');card.focus();card.dispatchEvent(new KeyboardEvent('keydown',{key:'F10',shiftKey:true,bubbles:true}));true`);
     assert.equal(await page.ev('document.querySelector(".task-ctx").hidden'), false);
     await page.ev('document.querySelector(".task-ctx").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));true');
     await page.ev('document.querySelector("[data-guide=tasks]").click();true');
     await page.until('document.querySelector(".guide-dlg[open] img")?.naturalWidth > 0');
     await page.ev('document.querySelector(".guide-dlg").close();true');
-    for (const theme of ['codex-absolutely', 'codex-everforest']) {
-      await page.ev(`document.querySelector('button[data-theme="${theme}"]').click();true`);
-      await page.until(`document.documentElement.dataset.theme==='${theme}'`);
+    for (const theme of ['blue', 'dark']) {
+      await page.ev(`document.querySelector('button[data-theme="${theme}"]').click(); true`);
+      await page.until(`document.documentElement.dataset.theme === '${theme}'`);
       assert.equal(await page.ev('document.querySelector("#board").clientWidth>400'), true);
-    }
-    for (const look of ['light', 'dark']) {
-      await page.ev(`document.querySelector('button[data-look="${look}"]').click();true`);
-      await page.until('document.documentElement.dataset.theme === "macos"');
       await context(task.id); assert.equal(await page.ev('document.querySelector(".task-ctx").getBoundingClientRect().right <= innerWidth'), true);
       await page.ev('document.querySelector(".task-ctx").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));true');
     }
-    console.log('OK: scrolling; offscreen move; preserved fields; detach; stale menu conflict; add column; list/archive; keyboard; Codex and macOS themes');
+    assert.equal(await page.ev('document.querySelector("#tasks-title").textContent.trim()'), "Задачи");
+    console.log('OK: scrolling; offscreen move; preserved fields; detach; stale menu conflict; add column; list/archive; keyboard; blue and dark themes');
   } finally {
     if (page) page.close(); if (main) main.close(); child.kill();
     await new Promise(resolve => child.exitCode !== null || child.signalCode !== null ? resolve() : child.once('exit', resolve));

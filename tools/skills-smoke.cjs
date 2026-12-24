@@ -117,7 +117,7 @@ process.on('exit', () => kids.forEach((k) => { try { k.kill(); } catch (e) { /* 
     await page.until(`!!window.vsApi && document.readyState === 'complete' && !!document.querySelector('#lib-seg')`);
     await page.sleep(900);
   };
-  for (const t of ['light', 'dark', 'macos']) {
+  for (const t of ['blue', 'dark']) {
     await page.ev(`vsApi.setTheme('${t}')`);
     await reload();
     await page.ev(`document.querySelector('[data-page="prompts"]').click()`);
@@ -130,7 +130,7 @@ process.on('exit', () => kids.forEach((k) => { try { k.kill(); } catch (e) { /* 
     assert.equal(await page.ev(`document.querySelectorAll('#sk-rows .sk-file b.skill').length`), 1, '.skill archive is labeled correctly');
     await shot('04-skills-' + t, { seg: '#lib-seg', rows: '#sk-rows' });
   }
-  await page.ev(`vsApi.setTheme('light')`);
+  await page.ev(`vsApi.setTheme('blue')`);
   await reload();
   // «Добавить скилл»: the file window is replaced by a ready answer
   await main.ev(`(() => { const { dialog } = process.mainModule.require('electron'); dialog.showOpenDialog = async (win, options) => { if (!options.filters.some((f) => f.extensions.includes('skill'))) throw new Error('.skill is missing from the picker'); return { canceled: false, filePaths: [${JSON.stringify(skill)}] }; }; return 1; })()`);

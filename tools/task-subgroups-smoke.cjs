@@ -61,19 +61,14 @@ const { Store } = require('../storage');
     await page.until('!!document.querySelector(".task-group-select")');
     assert.equal(await page.ev('document.querySelector(".task-group-select").value'), youtube.id);
     await page.ev('document.querySelector(".tp-close").click();true');
-    for (const style of [{ theme: 'light' }, { look: 'light', accent: 'blue' }, { look: 'dark', accent: 'blue' }]) {
-      if (style.theme) await page.ev(`document.querySelector('button[data-theme="light"]').click();true`);
-      else {
-        await page.ev(`document.querySelector('button[data-accent="blue"]').click();true`);
-        await page.until('document.documentElement.dataset.theme==="macos" && document.documentElement.dataset.accent==="blue"');
-        await page.ev(`document.querySelector('button[data-look="${style.look}"]').click();true`);
-      }
-      await page.sleep(120);
+    for (const theme of ['blue', 'dark']) {
+      await page.ev(`document.querySelector('button[data-theme="${theme}"]').click(); true`);
+      await page.until(`document.documentElement.dataset.theme === '${theme}'`);
       assert.equal(await page.ev('Array.from(document.querySelectorAll(".task .tchk")).every(b=>b.querySelector("canvas") && b.dataset.stampedNumber===b.dataset.taskNumber)'), true);
     }
-    await page.ev(`document.querySelector('button[data-look="light"]').click();true`);
-    await page.sleep(200);
-    const image = await page.send('Page.captureScreenshot', { format: 'png' }); await fs.writeFile(path.join(process.env.SNOWBALL_TEST_OUTPUT || path.join(root, 'mockups'), 'tasks-implemented-macos.png'), Buffer.from(image.result.data, 'base64'));
+    await page.ev('document.querySelector("button[data-theme=blue]").click();true');
+    await page.until("document.documentElement.dataset.theme === 'blue'");
+    const image = await page.send('Page.captureScreenshot', { format: 'png' }); await fs.writeFile(path.join(process.env.SNOWBALL_TEST_OUTPUT || path.join(root, 'mockups'), 'tasks-implemented-blue.png'), Buffer.from(image.result.data, 'base64'));
     await page.ev('document.querySelector("button[data-guide=tasks]").click();true');
     await page.until('!!document.querySelector("dialog.guide-dlg[open]")');
     const steps = await page.ev('document.querySelectorAll(".gd-dots button").length');
